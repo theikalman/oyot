@@ -38,6 +38,7 @@
     import { documentMenu } from '$lib/menu/documentMenu';
     import { editedAgo } from '$lib/notes/noteIndex';
     import { outlinePanel } from '$lib/editor/outlinePanel.svelte';
+    import OutlinePanel from '$lib/editor/OutlinePanel.svelte';
     import type { DocumentSummary } from '$lib/types';
 
     let activeDocument = $derived($currentDocument);
@@ -207,6 +208,9 @@
     }
     let moreButton = $state<HTMLButtonElement | null>(null);
 
+    // The outline beside the page, where the window has room for it.
+    let outlineShown = $derived(viewport.wide && outlinePanel.shown);
+
     async function pickDay(title: string) {
         try {
             await openJournal(title);
@@ -363,27 +367,37 @@
     {#if view === 'editor'}
         <!-- On a touch screen, swiping a journal sideways while reading
              turns to the day before or after, as the arrows do. -->
-        <div
-            class="swipe-area"
-            use:swipe={{
-                // The week strip swipes its own weeks.
-                accept: (e) =>
-                    journalDate !== null &&
-                    !editing &&
-                    !(e.target instanceof Element && e.target.closest('.week-strip')),
-                onSwipe: (direction) => stepDay(direction === 'left' ? 1 : -1),
-            }}
-        >
-            {#if phoneJournal && journalDate}
-                <WeekStrip
-                    date={journalDate}
-                    today={new Date()}
-                    {journals}
-                    bind:expanded={monthOpen}
-                    onPick={pickDay}
+        <div class="doc-body">
+            <div
+                class="swipe-area"
+                use:swipe={{
+                    // The week strip swipes its own weeks.
+                    accept: (e) =>
+                        journalDate !== null &&
+                        !editing &&
+                        !(e.target instanceof Element && e.target.closest('.week-strip')),
+                    onSwipe: (direction) => stepDay(direction === 'left' ? 1 : -1),
+                }}
+            >
+                {#if phoneJournal && journalDate}
+                    <WeekStrip
+                        date={journalDate}
+                        today={new Date()}
+                        {journals}
+                        bind:expanded={monthOpen}
+                        onPick={pickDay}
+                    />
+                {/if}
+                <Editor
+                    {focusTodo}
+                    editable={editing}
+                    head={showHead ? docHead : undefined}
+                    backlinks={!outlineShown}
                 />
+            </div>
+            {#if outlineShown && activeDocument}
+                <OutlinePanel docId={activeDocument.id} />
             {/if}
-            <Editor {focusTodo} editable={editing} head={showHead ? docHead : undefined} />
         </div>
     {:else if view === 'gone'}
         <div class="empty-state">
@@ -512,7 +526,15 @@
         font-weight: 680;
     }
 
+    /* The page, and the outline beside it on a wide window. */
+    .doc-body {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+    }
+
     .swipe-area {
+        min-width: 0;
         flex: 1;
         min-height: 0;
         display: flex;
