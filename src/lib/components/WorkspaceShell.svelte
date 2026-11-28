@@ -2,7 +2,8 @@
     import type { Snippet } from 'svelte';
     import { isLoading } from '$lib/stores/app';
     import { customShortcuts } from '$lib/keyboard/customShortcuts.svelte';
-    import Sidebar, { isSmallScreen, startsCollapsed } from './Sidebar.svelte';
+    import Sidebar, { startsCollapsed } from './Sidebar.svelte';
+    import { viewport } from '$lib/utils/viewport.svelte';
     import PageTitle from './PageTitle.svelte';
     import SyncStatus from './SyncStatus.svelte';
     import Icon from './Icon.svelte';
@@ -64,13 +65,7 @@
     let headerHeight = $state(57);
 
     // On a phone the toggle is a menu button that opens the drawer.
-    let small = $state(isSmallScreen());
-    $effect(() => {
-        const mq = window.matchMedia('(max-width: 768px)');
-        const onChange = (e: MediaQueryListEvent) => (small = e.matches);
-        mq.addEventListener('change', onChange);
-        return () => mq.removeEventListener('change', onChange);
-    });
+    let small = $derived(viewport.phone);
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
@@ -194,7 +189,7 @@
     }
 
     /* A phone has no room for a frame: the sheet is the screen. */
-    @media (max-width: 768px) {
+    @media (max-width: 699px) {
         .main-content {
             margin: 0 !important;
             border-radius: 0;

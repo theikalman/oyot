@@ -598,7 +598,7 @@
         --indent-step: 2rem;
     }
 
-    @media (max-width: 768px) {
+    @media (max-width: 699px) {
         .editor-content {
             padding: 18px 20px 120px;
         }

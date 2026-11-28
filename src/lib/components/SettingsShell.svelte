@@ -18,7 +18,7 @@
     import { pairedDevices, connectedPeers } from '$lib/stores/sync';
     import Icon, { type IconName } from './Icon.svelte';
     import SidebarSyncRow from './SidebarSyncRow.svelte';
-    import { isSmallScreen } from './Sidebar.svelte';
+    import { viewport } from '$lib/utils/viewport.svelte';
     import { pullToRefresh, PULL_THRESHOLD } from '$lib/gestures/pullToRefresh';
 
     // Settings in the same shell as the rest of the app: the sidebar swaps to
@@ -90,13 +90,7 @@
     ] as const satisfies readonly { path: string; label: string; icon: IconName }[];
 
     let here = $derived(page.url.pathname);
-    let small = $state(isSmallScreen());
-    $effect(() => {
-        const mq = window.matchMedia('(max-width: 768px)');
-        const onChange = (e: MediaQueryListEvent) => (small = e.matches);
-        mq.addEventListener('change', onChange);
-        return () => mq.removeEventListener('change', onChange);
-    });
+    let small = $derived(viewport.phone);
 
     let syncCount = $derived(
         $pairedDevices.length > 0 ? `${$connectedPeers.length} of ${$pairedDevices.length}` : '',
@@ -430,7 +424,7 @@
         margin-top: 24px;
     }
 
-    @media (max-width: 768px) {
+    @media (max-width: 699px) {
         .sheet {
             margin: 0;
             border-radius: 0;

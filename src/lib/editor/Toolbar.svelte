@@ -340,7 +340,7 @@
        looking any heavier than it does under a mouse. */
     /* A phone docks it under the page, which is just above the keyboard
        while typing, the way the platform's own apps do. */
-    @media (max-width: 768px) {
+    @media (max-width: 699px) {
         .toolbar {
             position: static;
             transform: none;

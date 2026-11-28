@@ -1,10 +1,12 @@
 <script lang="ts" module>
-    // Tablets and phones start with the sidebar hidden so the editor gets the
-    // full width; the » before the page's title brings it back.
-    const SMALL_SCREEN_QUERY = '(max-width: 768px)';
+    import { isPhone, PHONE_QUERY } from '../utils/viewport.svelte';
+
+    // Phones start with the sidebar hidden so the page gets the full width;
+    // the menu button brings it back as a drawer.
+    const SMALL_SCREEN_QUERY = PHONE_QUERY;
 
     export function isSmallScreen(): boolean {
-        return typeof window !== 'undefined' && window.matchMedia(SMALL_SCREEN_QUERY).matches;
+        return isPhone();
     }
 
     // Whether the sidebar was hidden the last time it was on a wide screen.

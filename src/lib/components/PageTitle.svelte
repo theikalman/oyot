@@ -123,7 +123,7 @@
 
     /* Phones and tablets, and a window as narrow as one, which is when the
        sidebar gets out of the way by itself too. */
-    @media (max-width: 768px), (pointer: coarse) {
+    @media (max-width: 699px), (pointer: coarse) {
         .page-title:not(.expanded) .title-text {
             overflow: hidden;
             white-space: nowrap;

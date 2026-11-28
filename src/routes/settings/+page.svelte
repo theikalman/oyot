@@ -558,7 +558,7 @@
 
     /* Links to the other sections. The sidebar lists them beside the page on
        a wider screen; on a phone this page is the list. */
-    @media (min-width: 769px) {
+    @media (min-width: 700px) {
         .phone-only {
             display: none;
         }
