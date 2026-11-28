@@ -75,7 +75,15 @@ These were checked and need no work beyond the shared parts in Phase 0:
     chooses it and Enter, a double click or Open opens it. Counts beside
     Notes and Journals come from All's results, or from the choice itself.
   - G11: the opening words, from D1, sit before a day's tags.
-- Next: Phase 3, writing (G5, G16).
+- Phase 3: done on `feat/redesign-foundations` (2026-11-29). Differences from
+  the plan below:
+  - G5: Quote and Table joined the Blocks, and Email and Emoji stay in
+    Insert. On a phone the menu still opens at the caret, placed clear of
+    the keyboard as before, rather than docked full width; its rows are
+    44px on any touch screen. The emoji list and the tag and link pickers
+    share its new look.
+  - G16: the edge swipe still opens the drawer while writing.
+- Next: Phase 4, the quick switcher and Help (G6, G12).
 
 ## The gaps at a glance
 
