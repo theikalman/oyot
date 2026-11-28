@@ -227,6 +227,31 @@
         redo: () => canRedo && openEditor.editor?.chain().focus().redo().run(),
     };
 
+    // A tip the first times a journal is read on a phone, until a swipe
+    // between days has been made, or the tip tapped away. Kept on this
+    // device: it is about this phone's hands.
+    const TIP_KEY = 'oyot:swipe-tip-seen';
+    let tipSeen = $state(
+        (() => {
+            try {
+                return localStorage.getItem(TIP_KEY) === 'true';
+            } catch {
+                return false;
+            }
+        })(),
+    );
+    const swipeTip = {
+        learned() {
+            if (tipSeen) return;
+            tipSeen = true;
+            try {
+                localStorage.setItem(TIP_KEY, 'true');
+            } catch {
+                // Shown again next time, which is harmless.
+            }
+        },
+    };
+
     // The header's More: what can be done to the open document.
     let renaming = $state<DocumentSummary | null>(null);
     let deleting = $state<DocumentSummary | null>(null);
@@ -476,7 +501,10 @@
                         journalDate !== null &&
                         !editing &&
                         !(e.target instanceof Element && e.target.closest('.week-strip')),
-                    onSwipe: (direction) => stepDay(direction === 'left' ? 1 : -1),
+                    onSwipe: (direction) => {
+                        swipeTip.learned();
+                        void stepDay(direction === 'left' ? 1 : -1);
+                    },
                 }}
             >
                 {#if phoneJournal && journalDate && !editing}
@@ -499,6 +527,14 @@
                 <OutlinePanel docId={activeDocument.id} />
             {:else if tabletPanel && activeDocument}
                 <OutlinePanel docId={activeDocument.id} calendar={monthBeside} />
+            {/if}
+            {#if viewport.phone && journalDate && !editing && !tipSeen}
+                <button class="swipe-tip" onclick={() => swipeTip.learned()}>
+                    <Icon name="chevron-left" size={16} />Swipe for the day before or after<Icon
+                        name="chevron-right"
+                        size={16}
+                    />
+                </button>
             {/if}
         </div>
     {:else if view === 'gone'}
@@ -702,5 +738,41 @@
         align-items: center;
         justify-content: center;
         color: var(--text-muted);
+    }
+
+    /* Over the foot of the page, above the tab bar, until learned. */
+    .swipe-tip {
+        position: fixed;
+        z-index: 101;
+        left: 50%;
+        bottom: calc(var(--safe-bottom) + 96px);
+        transform: translateX(-50%);
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 36px;
+        padding: 0 14px;
+        border: none;
+        border-radius: 999px;
+        background: var(--tip-bg);
+        color: var(--tip-text);
+        font-size: 13px;
+        font-weight: 550;
+        white-space: nowrap;
+        box-shadow: 0 8px 20px -6px rgba(0, 0, 0, 0.35);
+        animation: tip-in 0.3s ease-out 0.6s backwards;
+    }
+
+    @keyframes tip-in {
+        from {
+            opacity: 0;
+            transform: translateX(-50%) translateY(6px);
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .swipe-tip {
+            animation: none;
+        }
     }
 </style>
