@@ -1241,6 +1241,67 @@ pub fn query_all_todos(db: &Connection) -> Result<Vec<TodoHit>, String> {
     Ok(todos)
 }
 
+/// How many open todos a peek names; the rest are counted.
+const PEEK_TODOS: usize = 3;
+
+/// What a day holds, for the card shown while hovering it in the calendar.
+#[derive(Debug, Serialize)]
+pub struct DocumentPeek {
+    /// The first few todos still open, in the order they are written.
+    pub open_todos: Vec<String>,
+    /// Every one still open, including those not named.
+    pub open_count: usize,
+    pub tags: Vec<String>,
+    /// Its opening words, for a day with no todo to show.
+    pub preview: Option<String>,
+}
+
+pub(crate) fn query_peek(db: &Connection, doc_id: &str) -> Result<DocumentPeek, String> {
+    let mut stmt = db
+        .prepare_cached(
+            "SELECT text FROM document_todos
+              WHERE document_id = ?1 AND checked = 0 AND trim(text) <> ''
+              ORDER BY ordinal",
+        )
+        .map_err(|e| e.to_string())?;
+    let open: Vec<String> = stmt
+        .query_map(params![doc_id], |row| row.get(0))
+        .map_err(|e| e.to_string())?
+        .filter_map(|r| r.ok())
+        .collect();
+
+    let mut stmt = db
+        .prepare_cached("SELECT name FROM document_tags WHERE document_id = ?1 ORDER BY name")
+        .map_err(|e| e.to_string())?;
+    let tags: Vec<String> = stmt
+        .query_map(params![doc_id], |row| row.get(0))
+        .map_err(|e| e.to_string())?
+        .filter_map(|r| r.ok())
+        .collect();
+
+    let preview = query_previews(db, &[doc_id.to_string()])?
+        .into_iter()
+        .next()
+        .map(|p| p.preview);
+
+    Ok(DocumentPeek {
+        open_count: open.len(),
+        open_todos: open.into_iter().take(PEEK_TODOS).collect(),
+        tags,
+        preview,
+    })
+}
+
+/// What a document holds, in brief: see `DocumentPeek`.
+#[tauri::command]
+pub fn document_peek(
+    state: tauri::State<'_, AppState>,
+    doc_id: String,
+) -> Result<DocumentPeek, String> {
+    let db = state.db.lock();
+    query_peek(&db, &doc_id)
+}
+
 #[tauri::command]
 pub fn get_all_todos(state: tauri::State<'_, AppState>) -> Result<Vec<TodoHit>, String> {
     let db = state.db.lock();
@@ -1506,6 +1567,39 @@ pub fn get_or_create_today_journal(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_peek_names_the_first_open_todos_and_counts_them_all() {
+        let db = db();
+        for (i, (text, checked)) in [
+            ("done already", 1),
+            ("Follow up on VPN", 0),
+            ("   ", 0),
+            ("Second", 0),
+            ("Third", 0),
+            ("Fourth", 0),
+        ]
+        .iter()
+        .enumerate()
+        {
+            db.execute(
+                "INSERT INTO document_todos (document_id, ordinal, text, checked, depth)
+                 VALUES ('d1', ?1, ?2, ?3, 0)",
+                params![i as i64, text, checked],
+            )
+            .unwrap();
+        }
+        db.execute(
+            "INSERT INTO document_tags (document_id, name) VALUES ('d1', 'work'), ('d1', 'ninjaone')",
+            [],
+        )
+        .unwrap();
+        let peek = query_peek(&db, "d1").unwrap();
+        assert_eq!(peek.open_todos, vec!["Follow up on VPN", "Second", "Third"]);
+        assert_eq!(peek.open_count, 4);
+        assert_eq!(peek.tags, vec!["ninjaone", "work"]);
+        assert_eq!(peek.preview, None);
+    }
 
     #[test]
     fn a_preview_is_the_opening_words_cut_at_a_word() {

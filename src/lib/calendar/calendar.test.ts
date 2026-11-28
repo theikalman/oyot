@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+    relativeDay,
     addDays,
     addMonths,
     formatJournalTitle,
@@ -198,5 +199,29 @@ describe('isoWeek', () => {
         expect(isoWeek(new Date(2026, 9, 24))).toBe(43);
         expect(isoWeek(new Date(2026, 0, 1))).toBe(1);
         expect(isoWeek(new Date(2027, 0, 1))).toBe(53);
+    });
+});
+
+describe('relativeDay', () => {
+    const today = new Date(2026, 9, 24, 15, 30);
+    const day = (d: number) => new Date(2026, 9, d);
+
+    it('names the days around today', () => {
+        expect(relativeDay(day(24), today)).toBe('Today');
+        expect(relativeDay(day(25), today)).toBe('Tomorrow');
+        expect(relativeDay(day(23), today)).toBe('Yesterday');
+        expect(relativeDay(day(26), today)).toBe('In 2 days');
+        expect(relativeDay(day(14), today)).toBe('10 days ago');
+    });
+
+    it('counts weeks further out, and stops after two months', () => {
+        expect(relativeDay(new Date(2026, 10, 14), today)).toBe('In 3 weeks');
+        expect(relativeDay(new Date(2026, 8, 26), today)).toBe('4 weeks ago');
+        expect(relativeDay(new Date(2026, 0, 1), today)).toBe('');
+    });
+
+    it('is not thrown by a change of clocks', () => {
+        // The clocks go back in Europe on 25 October 2026.
+        expect(relativeDay(new Date(2026, 9, 26), new Date(2026, 9, 24, 23, 59))).toBe('In 2 days');
     });
 });

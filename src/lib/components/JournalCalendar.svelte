@@ -5,6 +5,7 @@
         addMonths,
         isSameDay,
         journalDateOf,
+        journalTitleFor,
         journalTitleForDay,
         monthGrid,
         monthLabel,
@@ -12,6 +13,7 @@
     import { dayLabel, dayMarks, type DayMark } from '$lib/calendar/dayMarks';
     import { customShortcuts } from '$lib/keyboard/customShortcuts.svelte';
     import CalendarDay from './CalendarDay.svelte';
+    import DayPeek from './DayPeek.svelte';
     import Icon from './Icon.svelte';
 
     interface Props {
@@ -78,7 +80,44 @@
         const date = new Date(monthOf.getFullYear(), monthOf.getMonth(), day);
         return dayLabel(date, { mark, today: isToday });
     }
+
+    // What a day holds, after the pointer has rested on it a moment. Only
+    // for a pointer that hovers: a tap opens the day.
+    const PEEK_WAIT_MS = 400;
+    let peeking = $state<{ date: Date; rect: DOMRect; left: number } | null>(null);
+    let peekTimer: ReturnType<typeof setTimeout> | null = null;
+
+    function clearPeek() {
+        if (peekTimer) clearTimeout(peekTimer);
+        peekTimer = null;
+        peeking = null;
+    }
+
+    function handlePointerOver(event: PointerEvent) {
+        if (event.pointerType !== 'mouse') return;
+        const button = (event.target as Element).closest<HTMLElement>('button[data-day]');
+        const day = Number(button?.dataset.day);
+        if (!button || !day) return clearPeek();
+        const date = new Date(monthOf.getFullYear(), monthOf.getMonth(), day);
+        if (peeking && peeking.date.getTime() === date.getTime()) return;
+        const wasOpen = peeking !== null;
+        clearPeek();
+        const grid = button.closest('.calendar-grid') ?? button;
+        const show = () =>
+            (peeking = {
+                date,
+                rect: button.getBoundingClientRect(),
+                left: grid.getBoundingClientRect().left,
+            });
+        // Moving from one day to the next, the next comes at once.
+        if (wasOpen) show();
+        else peekTimer = setTimeout(show, PEEK_WAIT_MS);
+    }
+
+    let byTitle = $derived(new Map(journals.map((doc) => [doc.title, doc])));
 </script>
+
+<svelte:window onscrollcapture={clearPeek} onkeydown={clearPeek} />
 
 <div class="calendar">
     <div class="calendar-header">
@@ -101,7 +140,13 @@
             <Icon name="chevron-right" size={16} />
         </button>
     </div>
-    <div class="calendar-grid">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+        class="calendar-grid"
+        onpointerover={handlePointerOver}
+        onpointerleave={clearPeek}
+        onpointerdown={clearPeek}
+    >
         <!-- Hidden from screen readers, which hear each day's weekday in
              its own label: read out, this row was seven letter pairs
              before the first day. -->
@@ -121,6 +166,15 @@
             />
         {/each}
     </div>
+    {#if peeking}
+        <DayPeek
+            date={peeking.date}
+            journal={byTitle.get(journalTitleFor(peeking.date))}
+            {today}
+            rect={peeking.rect}
+            left={peeking.left}
+        />
+    {/if}
 </div>
 
 <style>

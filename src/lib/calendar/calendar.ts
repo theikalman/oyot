@@ -167,3 +167,21 @@ export function isoWeek(date: Date): number {
     const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
     return Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
 }
+
+/**
+ * How far a day is from today, the way a person says it: "Today",
+ * "Tomorrow", "In 2 days", "3 days ago", then in weeks up to two months,
+ * and nothing past that, when the date says it better.
+ */
+export function relativeDay(date: Date, today: Date): string {
+    const startOf = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+    const days = Math.round((startOf(date) - startOf(today)) / 86_400_000);
+    if (days === 0) return 'Today';
+    if (days === 1) return 'Tomorrow';
+    if (days === -1) return 'Yesterday';
+    const n = Math.abs(days);
+    if (n < 14) return days > 0 ? `In ${n} days` : `${n} days ago`;
+    const weeks = Math.round(n / 7);
+    if (weeks <= 8) return days > 0 ? `In ${weeks} weeks` : `${weeks} weeks ago`;
+    return '';
+}

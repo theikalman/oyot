@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { MARK_MEANINGS, type DayMark } from '$lib/calendar/dayMarks';
+    import type { DayMark } from '$lib/calendar/dayMarks';
 
     // One day of the journal calendar: its number, the dot that says what
     // the day holds, and whether it is today or the day open.
@@ -37,10 +37,11 @@
 {/snippet}
 
 {#if onPick}
-    <!-- The dot says what the day holds only in colour. Hovering the day
-         says it in words, and a screen reader hears the date and the same
-         words rather than the bare number. The open journal's day is the
-         page on screen. A blank square is left out altogether. -->
+    <!-- The dot says what the day holds only in colour. A screen reader
+         hears the date and the same in words rather than the bare number,
+         and hovering the day shows what it holds (see DayPeek, opened by the
+         calendar). The open journal's day is the page on screen. A blank
+         square is left out altogether. -->
     <button
         class="cal-day"
         class:empty={day === null}
@@ -48,7 +49,7 @@
         class:selected
         onclick={onPick}
         disabled={day === null}
-        title={mark ? MARK_MEANINGS[mark] : undefined}
+        data-day={day}
         aria-label={label}
         aria-current={selected ? 'page' : undefined}
         aria-hidden={day === null ? 'true' : undefined}
