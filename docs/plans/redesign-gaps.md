@@ -37,7 +37,20 @@ These were checked and need no work beyond the shared parts in Phase 0:
 
 ## Status
 
-- Phase 0: in progress on `feat/redesign-foundations`.
+- Phase 0: done on `feat/redesign-foundations` (2026-11-28). Differences from
+  the plan below:
+  - F1: windows from 700 to 768px wide now get the desktop layout, as the
+    tablet's rail (G13) is not built yet. Single pages' 480 and 640px queries
+    are unchanged.
+  - F3: Show its todos is not in the menus yet; it comes with the Todos
+    filter (G9). Journals have no Rename or Delete in their menu, as a day's
+    journal would only come back. So far the sidebar's pinned notes and the
+    Notes page use the menu.
+  - F4: a tooltip shows the keys as one key cap ("Ctrl+K"), the way the
+    sidebar's search box already did.
+  - D1: the opening words, not the first line: the index has no lines.
+  - The changelog gets its entries with the version bump.
+- Next: Phase 1, Today on desktop (G1 to G4).
 
 ## The gaps at a glance
 
