@@ -61,7 +61,21 @@ These were checked and need no work beyond the shared parts in Phase 0:
     todo index, and shows the opening words when no todo is open. It
     replaces the day's native tooltip.
   - Decision 2 is done: the calendar's Today button is gone.
-- Next: Phase 2, the index pages (G8, G9, G10, G7, G11).
+- Phase 2: done on `feat/redesign-foundations` (2026-11-28). Differences from
+  the plan below:
+  - G8: pinned cards cannot be dragged to reorder on the Notes page; the
+    sidebar and the menu's Move up and Move down still reorder them. In the
+    List view the pinned notes are cards only, not rows as well.
+  - G9: Group by offers By day or note and By tag (decision 5). A ticked
+    todo stays in place until the list is filtered, grouped or searched
+    again, or the page is left. Show its todos joined the document menu.
+  - G10: rows on the tag's pane have no menu of their own yet.
+  - G7: the preview is the real editor, read-only, with every press inside
+    it held back, since nothing there saves. On a desktop a click on a row
+    chooses it and Enter, a double click or Open opens it. Counts beside
+    Notes and Journals come from All's results, or from the choice itself.
+  - G11: the opening words, from D1, sit before a day's tags.
+- Next: Phase 3, writing (G5, G16).
 
 ## The gaps at a glance
 
