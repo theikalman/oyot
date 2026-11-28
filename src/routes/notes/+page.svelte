@@ -24,6 +24,10 @@
     import TagPill from '$lib/components/TagPill.svelte';
     import Icon from '$lib/components/Icon.svelte';
     import { viewport } from '$lib/utils/viewport.svelte';
+    import { actions } from '$lib/menu/actions';
+    import { menu } from '$lib/menu/menu.svelte';
+    import { documentMenu } from '$lib/menu/documentMenu';
+    import type { MenuItem } from '$lib/menu/items';
     import PhoneNotes from './PhoneNotes.svelte';
 
     // Every note, on one page, with what can be done to one: open it, pin it
@@ -67,32 +71,27 @@
     let renaming = $state<DocumentSummary | null>(null);
     let deleting = $state<DocumentSummary | null>(null);
 
-    // Which row's menu is open, held here so only one is at a time.
-    let openMenuId = $state<string | null>(null);
+    // Each row's ⋮ button, to light the one whose menu is open.
+    let rowButtons = $state<Record<string, HTMLButtonElement>>({});
+
+    // A row's menu, from its ⋮ button or by right-clicking the row.
+    function noteMenu(note: DocumentSummary): MenuItem[] {
+        return documentMenu(note, {
+            onRename: (n) => (renaming = n),
+            onDelete: (n) => (deleting = n),
+        });
+    }
 
     // The phone header's own menu, for what has no room on its bar.
-    let phoneMenu = $state(false);
-
-    function toggleMenu(id: string) {
-        openMenuId = openMenuId === id ? null : id;
-    }
-
-    function handleWindowClick(e: MouseEvent) {
-        const target = e.target as HTMLElement;
-        if (!target.closest('.row-menu-btn') && !target.closest('.row-menu')) {
-            openMenuId = null;
-        }
-        if (!target.closest('.phone-more')) phoneMenu = false;
-    }
-
-    function startRename(note: DocumentSummary) {
-        renaming = note;
-        openMenuId = null;
-    }
-
-    function startDelete(note: DocumentSummary) {
-        deleting = note;
-        openMenuId = null;
+    function phoneMenu(): MenuItem[] {
+        return [
+            {
+                label: noteImport.label,
+                icon: 'download',
+                disabled: noteImport.running,
+                run: handleImport,
+            },
+        ];
     }
 
     // Markdown and HTML files in, a note each. The notes join this list as they are
@@ -109,34 +108,16 @@
     }
 </script>
 
-<svelte:window onclick={handleWindowClick} />
-
 {#snippet phoneBar()}
     <span class="phone-spacer"></span>
-    <div class="phone-more">
-        <button
-            class="m-btn"
-            onclick={() => (phoneMenu = !phoneMenu)}
-            aria-label="More"
-            aria-expanded={phoneMenu}
-        >
-            <Icon name="more" size={22} />
-        </button>
-        {#if phoneMenu}
-            <div class="menu phone-menu-list">
-                <button
-                    class="menu-item"
-                    disabled={noteImport.running}
-                    onclick={() => {
-                        phoneMenu = false;
-                        void handleImport();
-                    }}
-                >
-                    {noteImport.label}
-                </button>
-            </div>
-        {/if}
-    </div>
+    <button
+        class="m-btn"
+        onclick={(e) => menu.toggle(e.currentTarget, phoneMenu(), 'Notes')}
+        aria-label="More"
+        aria-haspopup="menu"
+    >
+        <Icon name="more" size={22} />
+    </button>
     <button class="m-btn accent" onclick={() => (creating = true)} aria-label="New note">
         <Icon name="compose" size={22} />
     </button>
@@ -206,7 +187,11 @@
                         <!-- The row is the container, not the button: the tags, the
                          pin and the menu are buttons of their own, and one
                          button cannot hold another. -->
-                        <li class="note-row" class:empty={!note.has_content}>
+                        <li
+                            class="note-row"
+                            class:empty={!note.has_content}
+                            use:actions={{ items: () => noteMenu(note), label: note.title }}
+                        >
                             <button
                                 class="note-open"
                                 onclick={() => openDocument(note.id)}
@@ -236,45 +221,18 @@
                                 {/if}
                             </span>
                             <PinToggle docId={note.id} pinned={note.pinned} />
-                            <div class="row-menu-anchor">
-                                <button
-                                    class="row-menu-btn"
-                                    onclick={() => toggleMenu(note.id)}
-                                    title="Note options"
-                                    aria-label="Note options"
-                                    aria-expanded={openMenuId === note.id}
-                                >
-                                    <svg
-                                        width="16"
-                                        height="16"
-                                        viewBox="0 0 24 24"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        stroke-width="2"
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        aria-hidden="true"
-                                        ><circle cx="5" cy="12" r="1" /><circle
-                                            cx="12"
-                                            cy="12"
-                                            r="1"
-                                        /><circle cx="19" cy="12" r="1" /></svg
-                                    >
-                                </button>
-                                {#if openMenuId === note.id}
-                                    <div class="row-menu menu">
-                                        <button class="menu-item" onclick={() => startRename(note)}>
-                                            Rename
-                                        </button>
-                                        <button
-                                            class="menu-item danger"
-                                            onclick={() => startDelete(note)}
-                                        >
-                                            Delete
-                                        </button>
-                                    </div>
-                                {/if}
-                            </div>
+                            <button
+                                class="row-menu-btn"
+                                onclick={(e) =>
+                                    menu.toggle(e.currentTarget, noteMenu(note), note.title)}
+                                title="Note options"
+                                aria-label="Options for {note.title}"
+                                aria-haspopup="menu"
+                                aria-expanded={menu.isOpenAt(rowButtons[note.id])}
+                                bind:this={rowButtons[note.id]}
+                            >
+                                <Icon name="more" size={16} />
+                            </button>
                         </li>
                     {/each}
                 </ul>
@@ -298,18 +256,6 @@
 <style>
     .phone-spacer {
         flex: 1;
-    }
-
-    .phone-more {
-        position: relative;
-    }
-
-    .phone-menu-list {
-        position: absolute;
-        right: 0;
-        top: 46px;
-        z-index: 20;
-        min-width: 200px;
     }
 
     .sort {
@@ -395,11 +341,6 @@
         text-align: right;
         font-size: 12.5px;
         color: var(--text-muted);
-    }
-
-    .row-menu-anchor {
-        position: relative;
-        flex-shrink: 0;
     }
 
     .row-menu-btn {

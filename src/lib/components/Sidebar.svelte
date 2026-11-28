@@ -29,7 +29,9 @@
     import type { DocumentSummary } from '../types';
     import { goto } from '$app/navigation';
     import { resolve } from '$app/paths';
-    import { movePinnedNote, setPinned } from '../services/documentActions';
+    import { movePinnedNote } from '../services/documentActions';
+    import { documentMenu } from '../menu/documentMenu';
+    import type { MenuItem } from '../menu/items';
     import { openJournal } from '../services/journals';
     import {
         openDocument,
@@ -234,44 +236,22 @@
         $documents.filter((d: DocumentSummary) => d.doc_type === 'note').length,
     );
 
-    let openMenuId = $state<string | null>(null);
     let renameDoc = $state<DocumentSummary | null>(null);
     let deleteDoc = $state<DocumentSummary | null>(null);
 
-    function toggleMenu(e: MouseEvent, docId: string) {
-        e.stopPropagation();
-        openMenuId = openMenuId === docId ? null : docId;
-    }
-
-    function handleWindowClick(e: MouseEvent) {
-        const target = e.target as HTMLElement;
-        if (!target.closest('.doc-menu-btn') && !target.closest('.doc-menu')) {
-            openMenuId = null;
-        }
-    }
-
-    function startRename(doc: DocumentSummary) {
-        renameDoc = doc;
-        openMenuId = null;
-    }
-
-    function startDelete(doc: DocumentSummary) {
-        deleteDoc = doc;
-        openMenuId = null;
-    }
-
-    async function togglePin(doc: DocumentSummary) {
-        openMenuId = null;
-        try {
-            await setPinned(doc.id, !doc.pinned);
-        } catch (err) {
-            console.error('[Sidebar] Failed to change the pin:', err);
-            toasts.error(doc.pinned ? 'Could not unpin this note' : 'Could not pin this note');
-        }
+    // A pinned note's menu: its actions, and moving it a place at a time.
+    function pinnedMenu(doc: DocumentSummary, index: number): MenuItem[] {
+        return documentMenu(doc, {
+            open: false,
+            onRename: (d) => (renameDoc = d),
+            onDelete: (d) => (deleteDoc = d),
+            onMoveUp: index > 0 ? () => reorderPinned(doc.id, index - 1) : undefined,
+            onMoveDown:
+                index < pinned.length - 1 ? () => reorderPinned(doc.id, index + 1) : undefined,
+        });
     }
 
     async function reorderPinned(docId: string, to: number) {
-        openMenuId = null;
         try {
             await movePinnedNote(docId, to);
         } catch (err) {
@@ -320,8 +300,6 @@
         }
     }
 </script>
-
-<svelte:window onclick={handleWindowClick} />
 
 <!-- Shown and hidden by the button before the page's title, in the
      workspace's header. On a phone it is a drawer over the page. -->
@@ -466,14 +444,9 @@
                     <DocumentList
                         documents={pinned}
                         {currentDocId}
-                        {openMenuId}
                         onOpen={handleDocClick}
-                        onToggleMenu={toggleMenu}
-                        onRename={startRename}
-                        onDelete={startDelete}
-                        onTogglePin={togglePin}
+                        menuFor={pinnedMenu}
                         onReorder={reorderPinned}
-                        onDragStart={() => (openMenuId = null)}
                     />
                 {:else}
                     <!-- Where everyone starts after updating, since no note
