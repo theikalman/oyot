@@ -35,6 +35,7 @@
     import { documentMenu } from '$lib/menu/documentMenu';
     import type { MenuItem } from '$lib/menu/items';
     import PhoneNotes from './PhoneNotes.svelte';
+    import NotesList from '$lib/notes/NotesList.svelte';
 
     // Every note, on one page, with what can be done to one: open it, pin it
     // to the sidebar, rename it, delete it.
@@ -195,7 +196,13 @@
     </div>
 {/snippet}
 
-<WorkspaceShell title="Notes" headless {phoneBar}>
+<!-- On a tablet, the list as a column, with the note to open beside it:
+     the split a note's page has (see doc/[id]). -->
+{#snippet notesColumn()}
+    <NotesList />
+{/snippet}
+
+<WorkspaceShell title="Notes" headless {phoneBar} split={viewport.tablet ? notesColumn : undefined}>
     {#if viewport.phone}
         <PhoneNotes
             {notes}
@@ -205,6 +212,8 @@
             onRename={(note) => (renaming = note)}
             onDelete={(note) => (deleting = note)}
         />
+    {:else if viewport.tablet}
+        <p class="pick">Pick a note to read it here.</p>
     {:else}
         <PageHead title="Notes" sub={notesSummary}>
             {#snippet tools()}
@@ -356,6 +365,16 @@
 {/if}
 
 <style>
+    .pick {
+        flex: 1;
+        display: grid;
+        place-items: center;
+        margin: 0;
+        padding: 24px;
+        font-size: 14px;
+        color: var(--text-muted);
+    }
+
     .filter {
         width: 250px;
     }

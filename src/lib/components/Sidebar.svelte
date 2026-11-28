@@ -331,7 +331,7 @@
         >
             <span class="logo" aria-hidden="true"><span class="logo-o"></span></span>
         </button>
-        {#each [{ label: "Today's journal", icon: 'today', on: onTodaysJournal, go: goToToday, shortcut: 'today' }, { label: 'Journals', icon: 'journals', on: onJournalsPage, go: goToJournals, shortcut: 'journals' }, { label: 'Notes', icon: 'notes', on: onNotesPage, go: goToNotes, shortcut: 'notes' }, { label: 'Todos', icon: 'todos', on: onTodosPage, go: goToTodos, shortcut: 'todos' }, { label: 'Tags', icon: 'tags', on: onTagsPage, go: goToTags, shortcut: 'tags' }] as place (place.label)}
+        {#each [{ label: "Today's journal", icon: 'today', on: onTodaysJournal, go: goToToday, shortcut: 'today' }, { label: 'Journals', icon: 'journals', on: onJournalsPage, go: goToJournals, shortcut: 'journals' }, { label: 'Notes', icon: 'notes', on: onNotesPage || shownDocument?.doc_type === 'note', go: goToNotes, shortcut: 'notes' }, { label: 'Todos', icon: 'todos', on: onTodosPage, go: goToTodos, shortcut: 'todos' }, { label: 'Tags', icon: 'tags', on: onTagsPage, go: goToTags, shortcut: 'tags' }] as place (place.label)}
             <button
                 class="rail-i"
                 class:on={place.on}

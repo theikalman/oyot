@@ -40,6 +40,7 @@
     import { outlinePanel } from '$lib/editor/outlinePanel.svelte';
     import OutlinePanel from '$lib/editor/OutlinePanel.svelte';
     import JournalCalendar from '$lib/components/JournalCalendar.svelte';
+    import NotesList from '$lib/notes/NotesList.svelte';
     import { goto } from '$app/navigation';
     import { appCommands } from '$lib/switcher/appCommands.svelte';
     import type { DocumentSummary } from '$lib/types';
@@ -345,7 +346,14 @@
     />
 {/snippet}
 
+<!-- On a tablet, a note is read beside the list of notes, which marks it:
+     the URL still says which note is open (ADR 0015, ADR 0047). -->
+{#snippet notesColumn()}
+    <NotesList selected={activeDocument?.id ?? null} />
+{/snippet}
+
 <WorkspaceShell
+    split={viewport.tablet && activeDocument?.doc_type === 'note' ? notesColumn : undefined}
     phoneLead={viewport.phone && editing ? writingLead : undefined}
     title={heading}
     crumb={journalDate

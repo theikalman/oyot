@@ -57,6 +57,7 @@ picked what we picked. Each record is numbered and immutable once accepted
 | [0044](0044-keep-content-this-build-cannot-show.md)                         | Keep content this build cannot show                                                  | Proposed                                                                         |
 | [0045](0045-let-mcp-clients-save-html-pages-as-notes.md)                    | Let MCP clients save HTML pages as notes                                             | Proposed                                                                         |
 | [0046](0046-attach-emails-to-notes.md)                                      | Attach emails to notes                                                               | Proposed                                                                         |
+| [0047](0047-read-a-note-beside-the-notes-list-on-a-tablet.md)               | Read a note beside the notes list on a tablet                                        | Proposed                                                                         |
 
 ## Format
 

@@ -43,6 +43,12 @@
          */
         phoneLead?: Snippet;
         /**
+         * A pane on the left of the sheet, beside the page, with a divider
+         * that can be dragged: the notes list beside the open note on a
+         * tablet. Not on a phone.
+         */
+        split?: Snippet;
+        /**
          * The page heads itself with a PageHead, its title on the sheet as
          * the design draws a list page, so there is no header bar above it
          * on a tablet or a desktop. A phone keeps its bar.
@@ -59,6 +65,7 @@
         tools,
         phoneBar,
         phoneLead,
+        split,
         headless = false,
         children,
     }: Props = $props();
@@ -83,6 +90,57 @@
         sidebarCollapsed = !sidebarCollapsed;
         // The button that brings it back is drawn once it has gone.
         if (sidebarCollapsed && focusInside) void tick().then(() => sidebarToggle?.focus());
+    }
+
+    // How wide the split's left pane is, remembered on this device. Dragged
+    // between the two widths a list can be read at; a double click on the
+    // divider puts it back.
+    const SPLIT_MIN = 280;
+    const SPLIT_MAX = 480;
+    const SPLIT_DEFAULT = 360;
+    const SPLIT_KEY = 'oyot:split-width';
+
+    function storedSplit(): number {
+        try {
+            const n = Number(localStorage.getItem(SPLIT_KEY));
+            return n >= SPLIT_MIN && n <= SPLIT_MAX ? n : SPLIT_DEFAULT;
+        } catch {
+            return SPLIT_DEFAULT;
+        }
+    }
+
+    let splitWidth = $state(storedSplit());
+
+    function setSplit(width: number) {
+        splitWidth = Math.round(Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, width)));
+        try {
+            localStorage.setItem(SPLIT_KEY, String(splitWidth));
+        } catch {
+            // Kept until the app closes.
+        }
+    }
+
+    function startDrag(event: PointerEvent) {
+        const divider = event.currentTarget as HTMLElement;
+        const startX = event.clientX;
+        const startWidth = splitWidth;
+        divider.setPointerCapture(event.pointerId);
+        const move = (e: PointerEvent) => setSplit(startWidth + e.clientX - startX);
+        const up = () => {
+            divider.removeEventListener('pointermove', move);
+            divider.removeEventListener('pointerup', up);
+            divider.removeEventListener('pointercancel', up);
+        };
+        divider.addEventListener('pointermove', move);
+        divider.addEventListener('pointerup', up);
+        divider.addEventListener('pointercancel', up);
+    }
+
+    function splitKeys(event: KeyboardEvent) {
+        if (event.key === 'ArrowLeft') setSplit(splitWidth - 16);
+        else if (event.key === 'ArrowRight') setSplit(splitWidth + 16);
+        else return;
+        event.preventDefault();
     }
 
     // How tall this header is. On a small screen the sidebar opens over the
@@ -118,6 +176,76 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
+{#snippet column()}
+    {#if small && phoneBar}
+        <div class="phone-bar" bind:offsetHeight={headerHeight}>
+            {#if phoneLead}
+                {@render phoneLead()}
+            {:else}
+                <button
+                    class="phone-menu"
+                    bind:this={sidebarToggle}
+                    onclick={() => (sidebarCollapsed = false)}
+                    aria-label="Open the sidebar"
+                    aria-expanded={!sidebarCollapsed}
+                    aria-controls="sidebar"
+                >
+                    <Icon name="menu" size={22} />
+                </button>
+            {/if}
+            {@render phoneBar()}
+        </div>
+    {:else if !headless || small}
+        <div class="sync-status-container" bind:offsetHeight={headerHeight}>
+            <div class="page-start">
+                <!-- Brings the sidebar back, or opens it as a drawer on a
+                 phone. While the sidebar is out, its own button hides
+                 it again, so this one is not needed. -->
+                {#if sidebarCollapsed && !viewport.tablet}
+                    <button
+                        class="sidebar-toggle"
+                        bind:this={sidebarToggle}
+                        onclick={() => (sidebarCollapsed = false)}
+                        use:tip={{ label: 'Show sidebar', shortcut: 'sidebar' }}
+                        aria-label="Sidebar"
+                        aria-expanded={false}
+                        aria-controls="sidebar"
+                    >
+                        <Icon name={small ? 'menu' : 'panel-left'} size={20} />
+                    </button>
+                {/if}
+                {#if title}
+                    <div class="page-heading">
+                        {#if lead}
+                            <div class="title-actions lead">{@render lead()}</div>
+                        {/if}
+                        {#if crumb}
+                            <span class="crumb">
+                                <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the page passes a resolved path -->
+                                <a href={crumb.href}>{crumb.label}</a>
+                                <span class="crumb-sep" aria-hidden="true">/</span>
+                            </span>
+                        {/if}
+                        <PageTitle {title} quiet={crumb !== null} />
+                        {#if actions}
+                            <div class="title-actions">{@render actions()}</div>
+                        {/if}
+                    </div>
+                {/if}
+            </div>
+            <div class="page-tools">
+                {@render tools?.()}
+                <!-- The sidebar's foot says how sync stands; with the
+                 sidebar away, the header does. -->
+                {#if sidebarCollapsed && !viewport.tablet}
+                    <SyncStatus />
+                {/if}
+            </div>
+        </div>
+    {/if}
+    {@render children()}
+{/snippet}
+
 <main class="app" style:--workspace-header-height="{headerHeight}px">
     <!-- On a phone or a tablet, a swipe in from the left edge opens the
          sidebar over the page, and one back across closes it. A tablet's
@@ -135,74 +263,34 @@
         }}
     >
         <Sidebar bind:collapsed={sidebarCollapsed} />
-        <div class="main-content" class:flush={sidebarCollapsed || small}>
-            {#if small && phoneBar}
-                <div class="phone-bar" bind:offsetHeight={headerHeight}>
-                    {#if phoneLead}
-                        {@render phoneLead()}
-                    {:else}
-                        <button
-                            class="phone-menu"
-                            bind:this={sidebarToggle}
-                            onclick={() => (sidebarCollapsed = false)}
-                            aria-label="Open the sidebar"
-                            aria-expanded={!sidebarCollapsed}
-                            aria-controls="sidebar"
-                        >
-                            <Icon name="menu" size={22} />
-                        </button>
-                    {/if}
-                    {@render phoneBar()}
+        <div
+            class="main-content"
+            class:flush={sidebarCollapsed || small}
+            class:split-on={split !== undefined && !small}
+        >
+            {#if split && !small}
+                <div class="split-pane" style:width="{splitWidth}px">{@render split()}</div>
+                <!-- A focusable separator is a widget, moved with the arrow keys. -->
+                <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+                <div
+                    class="split-divider"
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="Resize the list"
+                    aria-valuenow={splitWidth}
+                    aria-valuemin={SPLIT_MIN}
+                    aria-valuemax={SPLIT_MAX}
+                    tabindex="0"
+                    onpointerdown={startDrag}
+                    ondblclick={() => setSplit(SPLIT_DEFAULT)}
+                    onkeydown={splitKeys}
+                >
+                    <span class="grip" aria-hidden="true"></span>
                 </div>
-            {:else if !headless || small}
-                <div class="sync-status-container" bind:offsetHeight={headerHeight}>
-                    <div class="page-start">
-                        <!-- Brings the sidebar back, or opens it as a drawer on a
-                         phone. While the sidebar is out, its own button hides
-                         it again, so this one is not needed. -->
-                        {#if sidebarCollapsed && !viewport.tablet}
-                            <button
-                                class="sidebar-toggle"
-                                bind:this={sidebarToggle}
-                                onclick={() => (sidebarCollapsed = false)}
-                                use:tip={{ label: 'Show sidebar', shortcut: 'sidebar' }}
-                                aria-label="Sidebar"
-                                aria-expanded={false}
-                                aria-controls="sidebar"
-                            >
-                                <Icon name={small ? 'menu' : 'panel-left'} size={20} />
-                            </button>
-                        {/if}
-                        {#if title}
-                            <div class="page-heading">
-                                {#if lead}
-                                    <div class="title-actions lead">{@render lead()}</div>
-                                {/if}
-                                {#if crumb}
-                                    <span class="crumb">
-                                        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the page passes a resolved path -->
-                                        <a href={crumb.href}>{crumb.label}</a>
-                                        <span class="crumb-sep" aria-hidden="true">/</span>
-                                    </span>
-                                {/if}
-                                <PageTitle {title} quiet={crumb !== null} />
-                                {#if actions}
-                                    <div class="title-actions">{@render actions()}</div>
-                                {/if}
-                            </div>
-                        {/if}
-                    </div>
-                    <div class="page-tools">
-                        {@render tools?.()}
-                        <!-- The sidebar's foot says how sync stands; with the
-                         sidebar away, the header does. -->
-                        {#if sidebarCollapsed && !viewport.tablet}
-                            <SyncStatus />
-                        {/if}
-                    </div>
-                </div>
+                <div class="split-main">{@render column()}</div>
+            {:else}
+                {@render column()}
             {/if}
-            {@render children()}
         </div>
     </div>
     {#if small}
@@ -244,6 +332,72 @@
         background: var(--bg-primary);
         border-radius: var(--radius-sheet);
         box-shadow: var(--shadow-sheet);
+    }
+
+    /* A list beside the page: the sheet is a row, the pane, the divider,
+       and the page with its header. */
+    .main-content.split-on {
+        flex-direction: row;
+    }
+
+    .split-pane {
+        flex-shrink: 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .split-main {
+        flex: 1;
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .split-divider {
+        position: relative;
+        width: 1px;
+        flex-shrink: 0;
+        background: var(--border-color);
+        cursor: col-resize;
+        touch-action: none;
+        /* Over the page beside it, which would otherwise cover the grip. */
+        z-index: 2;
+    }
+
+    /* Wider than it looks, for a finger. */
+    .split-divider::before {
+        content: '';
+        position: absolute;
+        inset: 0 -8px;
+    }
+
+    .grip {
+        position: absolute;
+        top: 50%;
+        left: -5px;
+        width: 11px;
+        height: 44px;
+        margin-top: -22px;
+        border-radius: 6px;
+        background: var(--bg-raised);
+        box-shadow: 0 0 0 1px var(--border-light);
+    }
+
+    .grip::after {
+        content: '';
+        position: absolute;
+        top: 13px;
+        left: 4px;
+        width: 3px;
+        height: 18px;
+        border-radius: 2px;
+        background: var(--control-line);
+    }
+
+    .split-divider:focus-visible .grip {
+        box-shadow: 0 0 0 2px var(--accent-color);
     }
 
     /* Without the sidebar beside it, the sheet keeps the same margin all
