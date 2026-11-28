@@ -25,6 +25,7 @@
     import Icon from '$lib/components/Icon.svelte';
     import { viewport } from '$lib/utils/viewport.svelte';
     import { actions } from '$lib/menu/actions';
+    import Select from '$lib/components/Select.svelte';
     import { menu } from '$lib/menu/menu.svelte';
     import { documentMenu } from '$lib/menu/documentMenu';
     import type { MenuItem } from '$lib/menu/items';
@@ -73,6 +74,11 @@
 
     // Each row's ⋮ button, to light the one whose menu is open.
     let rowButtons = $state<Record<string, HTMLButtonElement>>({});
+
+    const sortOptions = NOTE_ORDERS.map((order) => ({
+        value: order,
+        label: NOTE_ORDER_LABELS[order],
+    }));
 
     // A row's menu, from its ⋮ button or by right-clicking the row.
     function noteMenu(note: DocumentSummary): MenuItem[] {
@@ -149,14 +155,11 @@
                             bind:value={filter}
                             aria-label="Filter notes by title or tag"
                         />
-                        <label class="sort">
-                            Sort by
-                            <select class="field-input" bind:value={noteOrder.value}>
-                                {#each NOTE_ORDERS as order (order)}
-                                    <option value={order}>{NOTE_ORDER_LABELS[order]}</option>
-                                {/each}
-                            </select>
-                        </label>
+                        <Select
+                            bind:value={noteOrder.value}
+                            options={sortOptions}
+                            label="Sort notes by"
+                        />
                     {/if}
                     <button
                         class="btn"
@@ -256,18 +259,6 @@
 <style>
     .phone-spacer {
         flex: 1;
-    }
-
-    .sort {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        font-size: 13px;
-        color: var(--text-secondary);
-    }
-
-    .sort select {
-        min-width: 0;
     }
 
     .note {

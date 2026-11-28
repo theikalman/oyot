@@ -14,6 +14,9 @@
 
     let open = $derived(menu.current);
     let items = $derived(open ? tidy(open.items) : []);
+    // Rows without an icon keep its room when others have one, so the words
+    // line up: a choice with a tick beside the chosen one.
+    let withIcons = $derived(items.some((item) => isAction(item) && item.icon));
     let box = $state<HTMLDivElement | null>(null);
     let position = $state({ left: -9999, top: -9999 });
 
@@ -152,7 +155,9 @@
                     disabled={item.disabled}
                     onclick={() => choose(item)}
                 >
-                    {#if item.icon}<Icon name={item.icon} size={16} />{/if}
+                    {#if item.icon}<Icon name={item.icon} size={16} />{:else if withIcons}<span
+                            class="icon-space"
+                        ></span>{/if}
                     <span class="label">{item.label}</span>
                     {#if item.hint}<span class="hint">{item.hint}</span>{/if}
                 </button>
@@ -175,6 +180,11 @@
         max-width: min(320px, calc(100vw - 16px));
         max-height: calc(100dvh - 16px);
         overflow-y: auto;
+    }
+
+    .icon-space {
+        width: 16px;
+        flex-shrink: 0;
     }
 
     .label {
