@@ -2,7 +2,7 @@
 // wide enough for it. Kept on this device across restarts: someone who hides
 // it for more room to read wants it to stay hidden.
 
-const KEY = 'oyot.outlineShown';
+const KEY = 'oyot:outline-shown';
 
 function read(): boolean {
     try {
