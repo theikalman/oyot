@@ -12,6 +12,7 @@
     import PinToggle from '$lib/components/PinToggle.svelte';
     import Icon from '$lib/components/Icon.svelte';
     import { tip } from '$lib/tooltip/tip';
+    import { openEditor } from '$lib/editor/openEditor.svelte';
     import { swipe } from '$lib/gestures/swipe';
     import { openJournal } from '$lib/services/journals';
     import { toasts } from '$lib/services/toast';
@@ -229,7 +230,15 @@
         <PhoneSyncDot />
         {#if view === 'editor'}
             {#if editing}
-                <span class="saved"><Icon name="check" size={14} />Saved</span>
+                <span class="saved" class:failed={openEditor.saveState === 'failed'} role="status">
+                    {#if openEditor.saveState === 'saving'}
+                        Saving...
+                    {:else if openEditor.saveState === 'failed'}
+                        Not saved
+                    {:else}
+                        <Icon name="check" size={14} />Saved
+                    {/if}
+                </span>
                 <button class="m-pill" onclick={toggleEditing}>Done</button>
             {:else}
                 <button class="m-btn" onclick={toggleEditing} aria-label="Edit">
@@ -353,6 +362,10 @@
 
     .saved :global(.icon) {
         color: var(--status-ok);
+    }
+
+    .saved.failed {
+        color: var(--error-text);
     }
 
     /* The journal's day, at the head of the page on a phone. */

@@ -17,6 +17,7 @@
     import { extractDocumentIndex } from './documentIndex';
     import { registerPendingSave } from './pendingSaves';
     import * as Y from 'yjs';
+    import { openEditor } from './openEditor.svelte';
 
     interface Props {
         debounceMs?: number;
@@ -55,6 +56,7 @@
 
     function handleEditorReady(editor: EditorType, doc: Y.Doc) {
         editorInstance = editor;
+        openEditor.set(editor);
 
         if (saveService) {
             saveService.destroy();
@@ -65,6 +67,7 @@
             onSaved: () => {
                 indexRevision++;
             },
+            onStateChange: (state) => openEditor.setSaveState(state),
         });
 
         // Only the editor can read the rendered document, so it supplies the
@@ -150,6 +153,7 @@
         document.removeEventListener('visibilitychange', handleVisibilityChange);
         window.removeEventListener('pagehide', handleVisibilityChange);
         unregisterPendingSave();
+        openEditor.release(editorInstance);
         if (saveService) {
             saveService.destroy();
         }
