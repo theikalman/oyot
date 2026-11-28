@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { isMobile } from '$lib/utils/platform';
     import SettingsShell from '$lib/components/SettingsShell.svelte';
     import { onMount } from 'svelte';
     import { invoke } from '@tauri-apps/api/core';
@@ -227,6 +228,9 @@
             /* nothing to do; it reappears next visit */
         }
     }
+
+    // The form the phone's Scan to pair scans into.
+    let pairForm = $state<ReturnType<typeof PairDeviceForm> | null>(null);
 </script>
 
 <SettingsShell
@@ -257,6 +261,7 @@
             onCopy={copyNodeId}
             {copySuccess}
             onRename={handleRename}
+            onScan={isMobile ? () => pairForm?.scan() : undefined}
         />
 
         <LocalNetworkStatus
@@ -271,6 +276,7 @@
         <BackgroundSyncCard />
 
         <PairDeviceForm
+            bind:this={pairForm}
             pairingState={pairState}
             discovering={lanState === 'active'}
             onPair={handlePair}

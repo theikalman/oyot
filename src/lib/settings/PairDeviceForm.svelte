@@ -93,6 +93,17 @@
 
     // Scanning fills the same input field as typing rather than pairing immediately -
     // both paths land on the same behavior, letting the user review/edit before pairing.
+    let section = $state<HTMLElement | null>(null);
+
+    /**
+     * Scan another device's code from outside the form, as the phone's
+     * Scan to pair does: the form comes into view with the scanned ID in it.
+     */
+    export async function scan(): Promise<void> {
+        section?.scrollIntoView({ block: 'center' });
+        await handleScan();
+    }
+
     async function handleScan() {
         scanError = null;
         try {
@@ -119,7 +130,7 @@
     }
 </script>
 
-<section class="section">
+<section class="section" bind:this={section}>
     <h2>Pair a Device</h2>
     <div class="pair-form">
         <fieldset class="method-choice">
