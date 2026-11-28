@@ -26,6 +26,7 @@
     import { viewport } from '$lib/utils/viewport.svelte';
     import { actions } from '$lib/menu/actions';
     import Select from '$lib/components/Select.svelte';
+    import PageHead from '$lib/components/PageHead.svelte';
     import { menu } from '$lib/menu/menu.svelte';
     import { documentMenu } from '$lib/menu/documentMenu';
     import type { MenuItem } from '$lib/menu/items';
@@ -39,6 +40,10 @@
     // merge and pin paths, so a peer's rename or pin moves this page as well.
     let notes = $derived(notesOf($documents));
     let pinnedCount = $derived(notes.filter((note: DocumentSummary) => note.pinned).length);
+    let notesSummary = $derived(
+        `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}` +
+            (pinnedCount > 0 ? ` · ${pinnedCount} pinned` : ''),
+    );
 
     // What each note is tagged with, and the one thing here SQL has to
     // answer: a tag lives in the note's content, so the store knows nothing
@@ -129,7 +134,7 @@
     </button>
 {/snippet}
 
-<WorkspaceShell title="Notes" {phoneBar}>
+<WorkspaceShell title="Notes" headless {phoneBar}>
     {#if viewport.phone}
         <PhoneNotes
             {notes}
@@ -140,41 +145,38 @@
             onDelete={(note) => (deleting = note)}
         />
     {:else}
-        <div class="notes page-body">
-            <div class="page-bar">
-                <p class="page-summary">
-                    {notes.length}
-                    {notes.length === 1 ? 'note' : 'notes'}{#if pinnedCount > 0}, {pinnedCount} pinned{/if}
-                </p>
-                <div class="page-actions">
-                    {#if notes.length > 0}
+        <PageHead title="Notes" sub={notesSummary}>
+            {#snippet tools()}
+                {#if notes.length > 0}
+                    <label class="field filter">
+                        <Icon name="search" size={16} />
                         <input
-                            class="field-input"
                             type="search"
                             placeholder="Filter by title or #tag"
                             bind:value={filter}
                             aria-label="Filter notes by title or tag"
                         />
-                        <Select
-                            bind:value={noteOrder.value}
-                            options={sortOptions}
-                            label="Sort notes by"
-                        />
-                    {/if}
-                    <button
-                        class="btn"
-                        onclick={handleImport}
-                        disabled={noteImport.running}
-                        title="Make a note of each Markdown or HTML file you pick"
-                    >
-                        {noteImport.label}
-                    </button>
-                    <button class="btn primary" onclick={() => (creating = true)}>
-                        <Icon name="plus" size={16} />New note
-                    </button>
-                </div>
-            </div>
-
+                    </label>
+                    <Select
+                        bind:value={noteOrder.value}
+                        options={sortOptions}
+                        label="Sort notes by"
+                    />
+                {/if}
+                <button
+                    class="btn"
+                    onclick={handleImport}
+                    disabled={noteImport.running}
+                    title="Make a note of each Markdown or HTML file you pick"
+                >
+                    {noteImport.label}
+                </button>
+                <button class="btn primary" onclick={() => (creating = true)}>
+                    <Icon name="plus" size={16} />New note
+                </button>
+            {/snippet}
+        </PageHead>
+        <div class="notes page-body">
             {#if notes.length === 0}
                 <p class="note">
                     No notes yet. Press New note to start one, or Import to bring in Markdown or
@@ -257,6 +259,10 @@
 {/if}
 
 <style>
+    .filter {
+        width: 250px;
+    }
+
     .phone-spacer {
         flex: 1;
     }

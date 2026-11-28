@@ -21,6 +21,7 @@
     import { groupByMonth, journalEntries, type JournalEntry } from '$lib/journals/journalIndex';
     import { NO_TAGS, type TagsByDocument } from '$lib/tags/documentTags';
     import WorkspaceShell from '$lib/components/WorkspaceShell.svelte';
+    import PageHead from '$lib/components/PageHead.svelte';
     import TagPill from '$lib/components/TagPill.svelte';
     import Icon from '$lib/components/Icon.svelte';
 
@@ -170,6 +171,11 @@
         const first = week.find((c) => c.title !== null);
         return first?.title ? `Week of ${first.title}` : '';
     }
+
+    let journalsSummary = $derived(
+        `${entries.length} ${entries.length === 1 ? 'day with a journal' : 'days with a journal'}` +
+            (written < entries.length ? ` · ${written} written in` : ''),
+    );
 </script>
 
 {#snippet tagsOf(names: string[])}
@@ -196,43 +202,36 @@
     {/if}
 {/snippet}
 
-<WorkspaceShell title="Journals">
-    <div class="journals page-body" use:pinch={(d) => zoom(d === 'in')} onwheel={handleWheel}>
-        <div class="page-bar">
-            <p class="page-summary">
-                {entries.length}
-                {entries.length === 1
-                    ? 'day with a journal'
-                    : 'days with a journal'}{#if written < entries.length}{` · ${written} written in`}{/if}
-            </p>
-            <div class="page-actions">
-                {#if view === 'list' && written < entries.length}
-                    <label class="hide-empty">
-                        Hide empty days
-                        <button
-                            class="switch"
-                            class:on={hideEmpty}
-                            role="switch"
-                            aria-checked={hideEmpty}
-                            aria-label="Hide empty days"
-                            onclick={() => (hideEmpty = !hideEmpty)}
-                        ></button>
-                    </label>
-                {/if}
-                <div class="seg" role="tablist" aria-label="View">
-                    {#each [['list', 'List'], ['month', 'Month'], ['year', 'Year']] as [id, label] (id)}
-                        <button
-                            role="tab"
-                            aria-selected={view === id}
-                            class:on={view === id}
-                            onclick={() => (view = id as JournalView)}>{label}</button
-                        >
-                    {/each}
-                </div>
-                <button class="btn" onclick={goToToday}>Today</button>
+<WorkspaceShell title="Journals" headless>
+    <PageHead title="Journals" sub={journalsSummary}>
+        {#snippet tools()}
+            {#if view === 'list' && written < entries.length}
+                <label class="hide-empty">
+                    Hide empty days
+                    <button
+                        class="switch"
+                        class:on={hideEmpty}
+                        role="switch"
+                        aria-checked={hideEmpty}
+                        aria-label="Hide empty days"
+                        onclick={() => (hideEmpty = !hideEmpty)}
+                    ></button>
+                </label>
+            {/if}
+            <div class="seg" role="tablist" aria-label="View">
+                {#each [['list', 'List'], ['month', 'Month'], ['year', 'Year']] as [id, label] (id)}
+                    <button
+                        role="tab"
+                        aria-selected={view === id}
+                        class:on={view === id}
+                        onclick={() => (view = id as JournalView)}>{label}</button
+                    >
+                {/each}
             </div>
-        </div>
-
+            <button class="btn" onclick={goToToday}>Today</button>
+        {/snippet}
+    </PageHead>
+    <div class="journals page-body" use:pinch={(d) => zoom(d === 'in')} onwheel={handleWheel}>
         {#if entries.length === 0}
             <p class="note">
                 No journal yet. Pick a day in the calendar, or start writing in today's entry, and
@@ -864,13 +863,9 @@
     }
 
     /* A tablet still has room for the strip; a phone has the Year view. */
-    @media (max-width: 700px) {
+    @media (max-width: 699px) {
         .strip-card {
             display: none;
-        }
-
-        .page-actions {
-            width: 100%;
         }
 
         .seg {

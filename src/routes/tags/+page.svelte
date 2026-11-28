@@ -4,6 +4,8 @@
     import { createTagIndex } from '$lib/tags/tagStore.svelte';
     import type { TagSummary } from '$lib/tiptap/tags';
     import WorkspaceShell from '$lib/components/WorkspaceShell.svelte';
+    import PageHead from '$lib/components/PageHead.svelte';
+    import Icon from '$lib/components/Icon.svelte';
     import { tagHueStyle } from '$lib/tags/tagHue';
     import { sortTags, TAG_ORDER_LABELS, TAG_ORDERS } from '$lib/tags/tagOrder';
     import { tagOrder } from '$lib/tags/tagOrder.svelte';
@@ -38,42 +40,41 @@
     function usage(tag: TagSummary): string {
         return tag.documentCount === 1 ? '1 note' : `${tag.documentCount} notes`;
     }
+
+    let tagsSummary = $derived.by(() => {
+        if (tags.loading && tags.isEmpty) return 'Collecting your tags...';
+        if (tags.failed) return '';
+        return `${tags.tags.length} ${tags.tags.length === 1 ? 'tag' : 'tags'}`;
+    });
 </script>
 
-<WorkspaceShell title="Tags">
-    <div class="tags page-body">
-        <div class="page-bar">
-            <p class="page-summary">
-                {#if tags.loading && tags.isEmpty}
-                    Collecting your tags...
-                {:else if tags.failed}
-                    &nbsp;
-                {:else}
-                    {tags.tags.length}
-                    {tags.tags.length === 1 ? 'tag' : 'tags'}
-                {/if}
-            </p>
+<WorkspaceShell title="Tags" headless>
+    <PageHead title="Tags" sub={tagsSummary}>
+        {#snippet tools()}
             {#if !tags.isEmpty}
-                <div class="page-actions">
+                <label class="field filter">
+                    <Icon name="search" size={16} />
                     <input
-                        class="field-input"
                         type="search"
                         placeholder="Filter tags"
                         bind:value={filter}
                         aria-label="Filter tags"
                     />
-                    <label class="sort">
-                        Sort by
-                        <select class="field-input" bind:value={tagOrder.value}>
-                            {#each TAG_ORDERS as order (order)}
-                                <option value={order}>{TAG_ORDER_LABELS[order]}</option>
-                            {/each}
-                        </select>
-                    </label>
+                </label>
+                <div class="seg" role="group" aria-label="Sort by">
+                    {#each TAG_ORDERS as order (order)}
+                        <button
+                            class:on={tagOrder.value === order}
+                            aria-pressed={tagOrder.value === order}
+                            onclick={() => (tagOrder.value = order)}
+                            >{TAG_ORDER_LABELS[order]}</button
+                        >
+                    {/each}
                 </div>
             {/if}
-        </div>
-
+        {/snippet}
+    </PageHead>
+    <div class="tags page-body">
         {#if tags.failed}
             <p class="note error">
                 Could not read your tags right now. They are still in your notes.
@@ -106,16 +107,8 @@
 </WorkspaceShell>
 
 <style>
-    .sort {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        font-size: 13px;
-        color: var(--text-secondary);
-    }
-
-    .sort select {
-        min-width: 0;
+    .filter {
+        width: 220px;
     }
 
     .note {

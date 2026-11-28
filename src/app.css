@@ -166,9 +166,9 @@ textarea {
     margin-right: 1px;
 }
 
-/* The anatomy every list page shares: a scrolling body with roomy margins,
-   a bar of quiet filters and actions, rows that light on hover, and menus
-   that float on the raised surface. */
+/* The anatomy every list page shares: a scrolling body with roomy margins
+   under its head (PageHead.svelte), rows that light on hover, and menus that
+   float on the raised surface. */
 .page-body {
     flex: 1;
     overflow-y: auto;
@@ -179,29 +179,6 @@ textarea {
     .page-body {
         padding: 16px 16px 120px;
     }
-}
-
-.page-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-    margin-bottom: 12px;
-}
-
-.page-summary {
-    margin: 0;
-    font-size: 13px;
-    color: var(--text-secondary);
-    font-variant-numeric: tabular-nums;
-}
-
-.page-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
 }
 
 .field-input {

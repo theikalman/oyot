@@ -1,5 +1,6 @@
 <script lang="ts">
-    import type { Snippet } from 'svelte';
+    import { setContext, tick, type Snippet } from 'svelte';
+    import { WORKSPACE_SHELL, type WorkspaceShellContext } from './workspaceShell';
     import { isLoading } from '$lib/stores/app';
     import { customShortcuts } from '$lib/keyboard/customShortcuts.svelte';
     import Sidebar, { startsCollapsed } from './Sidebar.svelte';
@@ -27,10 +28,16 @@
          * title in its body, as the phone design does, puts its buttons here.
          */
         phoneBar?: Snippet;
+        /**
+         * The page heads itself with a PageHead, its title on the sheet as
+         * the design draws a list page, so there is no header bar above it
+         * on a tablet or a desktop. A phone keeps its bar.
+         */
+        headless?: boolean;
         children: Snippet;
     }
 
-    let { title = null, actions, tools, phoneBar, children }: Props = $props();
+    let { title = null, actions, tools, phoneBar, headless = false, children }: Props = $props();
 
     // Held here rather than in the sidebar, so the button that shows and
     // hides the sidebar can sit in this header. It used to float over the
@@ -50,7 +57,8 @@
         if (event.repeat || document.querySelector('[aria-modal="true"]')) return;
         const focusInside = document.getElementById('sidebar')?.contains(document.activeElement);
         sidebarCollapsed = !sidebarCollapsed;
-        if (sidebarCollapsed && focusInside) sidebarToggle?.focus();
+        // The button that brings it back is drawn once it has gone.
+        if (sidebarCollapsed && focusInside) void tick().then(() => sidebarToggle?.focus());
     }
 
     // How tall this header is. On a small screen the sidebar opens over the
@@ -61,6 +69,16 @@
 
     // On a phone the toggle is a menu button that opens the drawer.
     let small = $derived(viewport.phone);
+
+    // What a PageHead needs from here: whether the sidebar is away, to put
+    // the button that brings it back, and how sync stands, at its ends.
+    setContext<WorkspaceShellContext>(WORKSPACE_SHELL, {
+        get sidebarCollapsed() {
+            return sidebarCollapsed;
+        },
+        showSidebar: () => (sidebarCollapsed = false),
+        setSidebarToggle: (button) => (sidebarToggle = button),
+    });
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
@@ -95,7 +113,7 @@
                     </button>
                     {@render phoneBar()}
                 </div>
-            {:else}
+            {:else if !headless || small}
                 <div class="sync-status-container" bind:offsetHeight={headerHeight}>
                     <div class="page-start">
                         <!-- Brings the sidebar back, or opens it as a drawer on a

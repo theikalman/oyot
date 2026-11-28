@@ -11,6 +11,7 @@
     import type { Snapshot } from './$types';
     import Icon from '$lib/components/Icon.svelte';
     import { viewport } from '$lib/utils/viewport.svelte';
+    import PageHead from '$lib/components/PageHead.svelte';
     import PhoneTodos from './PhoneTodos.svelte';
 
     // Every task item in every note and journal, on one page.
@@ -47,6 +48,17 @@
     // then takes out. Everything, while nothing is being searched for.
     let found = $derived(searchSections(todos.sections, terms));
     let foundCount = $derived(countAll(found));
+
+    // Under the title: how many are open, and how many are done.
+    let todosSummary = $derived.by(() => {
+        if (todos.loading && todos.isEmpty) return 'Collecting your todos...';
+        if (todos.failed) return '';
+        if (searching) return `${countOpen(found)} open of ${foundCount} matching`;
+        const done = todos.totalCount - todos.openCount;
+        return (
+            `${todos.openCount} open of ${todos.totalCount}` + (done > 0 ? ` · ${done} done` : '')
+        );
+    });
 
     // Escape empties the box, as it does on the Search page.
     function handleSearchKeydown(event: KeyboardEvent) {
@@ -150,7 +162,7 @@
     </button>
 {/snippet}
 
-<WorkspaceShell title="Todos" {phoneBar}>
+<WorkspaceShell title="Todos" headless {phoneBar}>
     {#if viewport.phone}
         <div class="phone-todos">
             {#if phoneSearch}
@@ -185,39 +197,34 @@
             {/if}
         </div>
     {:else}
-        <div class="todos page-body">
-            <div class="page-bar">
-                <!-- Read out as it changes, so a search says how much it found
-                 to someone who cannot see the rows come and go. -->
-                <p class="page-summary" aria-live="polite">
-                    {#if todos.loading && todos.isEmpty}
-                        Collecting your todos...
-                    {:else if todos.failed}
-                        &nbsp;
-                    {:else if searching}
-                        {countOpen(found)} open of {foundCount} matching
-                    {:else}
-                        {todos.openCount} open of {todos.totalCount}
-                    {/if}
-                </p>
-                <div class="page-actions">
-                    {#if !todos.isEmpty}
+        <PageHead title="Todos" sub={todosSummary} live>
+            {#snippet tools()}
+                {#if !todos.isEmpty}
+                    <label class="field find">
+                        <Icon name="search" size={16} />
                         <input
-                            class="field-input"
                             type="search"
-                            placeholder="Search todos"
+                            placeholder="Find a todo"
                             bind:value={query}
                             onkeydown={handleSearchKeydown}
-                            aria-label="Search todos"
+                            aria-label="Find a todo"
                         />
-                    {/if}
-                    <label class="filter">
-                        <input type="checkbox" bind:checked={hideCompleted} />
-                        Hide completed
                     </label>
-                </div>
-            </div>
-
+                {/if}
+                <label class="hide-done">
+                    Hide done
+                    <button
+                        class="switch"
+                        class:on={hideCompleted}
+                        role="switch"
+                        aria-checked={hideCompleted}
+                        aria-label="Hide done todos"
+                        onclick={() => (hideCompleted = !hideCompleted)}
+                    ></button>
+                </label>
+            {/snippet}
+        </PageHead>
+        <div class="todos page-body">
             {#if todos.failed}
                 <p class="note error">
                     Could not read your todos right now. They are still in your notes.
@@ -236,11 +243,10 @@
                     {#if foundCount === 0}
                         No todo matches "{query.trim()}".
                     {:else if foundCount === 1}
-                        Only a completed todo matches "{query.trim()}". Untick Hide completed to see
+                        Only a completed todo matches "{query.trim()}". Turn off Hide done to see
                         it.
                     {:else}
-                        Only completed todos match "{query.trim()}". Untick Hide completed to see
-                        them.
+                        Only completed todos match "{query.trim()}". Turn off Hide done to see them.
                     {/if}
                 </p>
             {:else if nothingToShow}
@@ -309,6 +315,19 @@
 </WorkspaceShell>
 
 <style>
+    .find {
+        width: 240px;
+    }
+
+    .hide-done {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-left: 6px;
+        font-size: 13px;
+        color: var(--text-secondary);
+    }
+
     .phone-spacer {
         flex: 1;
     }
@@ -346,21 +365,6 @@
         background: none;
         color: var(--text-primary);
         font-size: 15px;
-    }
-
-    .filter {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        font-size: 13px;
-        color: var(--text-secondary);
-        cursor: pointer;
-        user-select: none;
-    }
-
-    .filter input {
-        accent-color: var(--btn-primary-bg);
-        cursor: pointer;
     }
 
     .note {
