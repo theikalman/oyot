@@ -105,7 +105,12 @@ These were checked and need no work beyond the shared parts in Phase 0:
     pinch.
   - G15: done as ADR 0047 records it; the list's filter is not carried
     between `/notes` and a note.
-- Next: Phase 6, the rest of the phone (G17 to G21).
+- Phase 6: done on `feat/redesign-foundations` (2026-11-29). Differences from
+  the plan: Cancel on Search goes back, or home when there is nothing to go
+  back to; a phone's Journals opens a month on a second tap, the first only picks it; the swipe
+  tip is shown once per device, until a swipe or a tap; Scan to pair is shown
+  only where the app can scan, so not on a desktop build at phone width.
+- Next: Phase 7, settings on desktop (G22 to G27).
 
 ## The gaps at a glance
 
