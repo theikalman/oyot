@@ -290,19 +290,16 @@ The Tags page, the Journals list and the quick switcher show a document's
 first line ("Follow up on VPN and Database access"). Document summaries do not
 carry text.
 
-**Plan.** A Rust command `document_previews(ids) -> [{ id, first_line }]`
+**Plan.** A Rust command `document_previews(ids) -> [{ id, preview }]`
 that reads the indexed plain text (already stored for search, see
 [documentIndex.ts](../../src/lib/editor/documentIndex.ts)) and returns its
-first non-empty line, cut to 140 characters. A small cache on the frontend,
-cleared on `indexRevision`.
+opening words, cut at a word near 140 characters. The index joins blocks with
+spaces, so there is no first line to take; the opening words read the same on
+a one-line row. A small cache on the frontend, cleared on `indexRevision`
+([previews.ts](../../src/lib/services/previews.ts)).
 
-**Check.** A Rust test with an empty document, a heading first and a long
-line.
-
-## Phase 1: Today on desktop
-
-This is what the screenshot shows: no head in the page, no panel on the right,
-and the title, Today and the arrows in place of a breadcrumb.
+**Check.** Rust tests for the cut, empty and deleted documents, and the cap
+on how many are asked for at once; a frontend test for the cache.
 
 ### G1. Document header
 

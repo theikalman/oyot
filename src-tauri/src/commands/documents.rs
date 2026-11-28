@@ -1098,6 +1098,77 @@ pub(crate) fn query_backlinks(
     Ok(backlinks)
 }
 
+/// How many characters of a document a preview shows.
+const PREVIEW_CHARS: usize = 140;
+/// The most documents one call asks about: a screenful of rows.
+const MAX_PREVIEW_IDS: usize = 500;
+
+/// A document's opening words, for a row that names it: a journal on the Tags
+/// page, a note in the quick switcher.
+#[derive(Debug, Serialize)]
+pub struct DocumentPreview {
+    pub id: String,
+    pub preview: String,
+}
+
+/// The start of `text`, cut at a word near `max` characters with an ellipsis,
+/// or all of it when it is shorter.
+fn preview_of(text: &str, max: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let cut: String = text.chars().take(max).collect();
+    let at_word = match cut.rfind(char::is_whitespace) {
+        Some(i) if i > max / 2 => &cut[..i],
+        _ => cut.as_str(),
+    };
+    format!("{}…", at_word.trim_end())
+}
+
+pub(crate) fn query_previews(
+    db: &rusqlite::Connection,
+    ids: &[String],
+) -> Result<Vec<DocumentPreview>, String> {
+    if ids.len() > MAX_PREVIEW_IDS {
+        return Err(format!("too many documents to preview: {}", ids.len()));
+    }
+    let mut stmt = db
+        .prepare_cached(
+            "SELECT s.document_id, substr(s.body, 1, 600)
+               FROM document_search s
+               JOIN documents d ON d.id = s.document_id
+              WHERE s.document_id = ?1 AND d.is_deleted = 0",
+        )
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        let row = stmt
+            .query_row(params![id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if let Some((id, body)) = row {
+            let preview = preview_of(&body, PREVIEW_CHARS);
+            if !preview.is_empty() {
+                out.push(DocumentPreview { id, preview });
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The opening words of each document asked about that has any.
+#[tauri::command]
+pub fn document_previews(
+    state: tauri::State<'_, AppState>,
+    ids: Vec<String>,
+) -> Result<Vec<DocumentPreview>, String> {
+    let db = state.db.lock();
+    query_previews(&db, &ids)
+}
+
 #[tauri::command]
 pub fn get_backlinks(
     state: tauri::State<'_, AppState>,
@@ -1435,6 +1506,57 @@ pub fn get_or_create_today_journal(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preview_is_the_opening_words_cut_at_a_word() {
+        assert_eq!(preview_of("  Short and sweet  ", 140), "Short and sweet");
+        assert_eq!(
+            preview_of("Follow up on VPN and Database access", 20),
+            "Follow up on VPN…"
+        );
+        // One long word has nowhere better to be cut.
+        assert_eq!(preview_of("abcdefghijklmnopqrstuvwxyz", 10), "abcdefghij…");
+        // Characters, not bytes.
+        assert_eq!(preview_of("éééé ééé", 6), "éééé…");
+    }
+
+    #[test]
+    fn previews_skip_documents_with_no_words_or_gone() {
+        let db = db();
+        add_doc(&db, "d2", "journal", "2026-10-26", 2);
+        add_doc(&db, "d3", "note", "Empty", 3);
+        db.execute(
+            "INSERT INTO document_search (document_id, title, body)
+             VALUES ('d1', 'One', 'Follow up on VPN'), ('d2', '2026-10-26', 'Release beta'),
+                    ('d3', 'Empty', '')",
+            [],
+        )
+        .unwrap();
+        db.execute("UPDATE documents SET is_deleted = 1 WHERE id = 'd2'", [])
+            .unwrap();
+        let ids = vec![
+            "d1".to_string(),
+            "d2".to_string(),
+            "d3".to_string(),
+            "nope".to_string(),
+        ];
+        let got: Vec<(String, String)> = query_previews(&db, &ids)
+            .unwrap()
+            .into_iter()
+            .map(|p| (p.id, p.preview))
+            .collect();
+        assert_eq!(
+            got,
+            vec![("d1".to_string(), "Follow up on VPN".to_string())]
+        );
+    }
+
+    #[test]
+    fn previews_refuse_an_unbounded_list() {
+        let db = db();
+        let ids = vec!["x".to_string(); MAX_PREVIEW_IDS + 1];
+        assert!(query_previews(&db, &ids).is_err());
+    }
 
     // Exercises the real functions rather than a copy of their SQL. The
     // migration tests in lib.rs mirror statements by hand, which means they
