@@ -321,6 +321,12 @@ textarea {
     color: var(--accent-color);
 }
 
+/* Nothing to do just now, such as Undo with nothing to undo. */
+.m-btn[aria-disabled='true'] {
+    color: var(--control-line);
+    cursor: default;
+}
+
 .m-pill {
     height: 36px;
     padding: 0 16px;

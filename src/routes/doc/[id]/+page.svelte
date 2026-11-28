@@ -191,6 +191,38 @@
     // already names it; a journal's day heads it everywhere.
     let showHead = $derived(journalDate !== null || !viewport.phone);
 
+    // A phone's Undo and Redo, on the bar while writing: the editor's own,
+    // greyed when there is nothing to step to. Read after every change, a
+    // microtask late, as the toolbar reads them (the redo stack is filled
+    // only once an undo has been announced).
+    let canUndo = $state(false);
+    let canRedo = $state(false);
+    $effect(() => {
+        const ed = openEditor.editor;
+        if (!ed) return;
+        const read = () =>
+            queueMicrotask(() => {
+                if (ed.isDestroyed) return;
+                canUndo = ed.can().undo();
+                canRedo = ed.can().redo();
+            });
+        read();
+        ed.on('transaction', read);
+        return () => {
+            ed.off('transaction', read);
+        };
+    });
+    const history = {
+        get canUndo() {
+            return canUndo;
+        },
+        get canRedo() {
+            return canRedo;
+        },
+        undo: () => canUndo && openEditor.editor?.chain().focus().undo().run(),
+        redo: () => canRedo && openEditor.editor?.chain().focus().redo().run(),
+    };
+
     // The header's More: what can be done to the open document.
     let renaming = $state<DocumentSummary | null>(null);
     let deleting = $state<DocumentSummary | null>(null);
@@ -237,7 +269,7 @@
 <svelte:window onkeydown={handleKeydown} />
 
 {#snippet docHead()}
-    <header class="doc-head" class:phone={viewport.phone}>
+    <header class="doc-head" class:phone={viewport.phone} class:writing={viewport.phone && editing}>
         <div class="eyebrow">
             {#if journalDate}
                 {#if isToday}<span class="badge accent">Today</span>{/if}
@@ -259,7 +291,27 @@
     </header>
 {/snippet}
 
+<!-- While writing on a phone, Undo and Redo take the menu's place:
+     the drawer is not what is wanted with the keyboard up. -->
+{#snippet writingLead()}
+    <button
+        class="m-btn"
+        onclick={() => history.undo()}
+        aria-label="Undo"
+        aria-disabled={!history.canUndo || undefined}
+        onmousedown={(e) => e.preventDefault()}><Icon name="undo" size={22} /></button
+    >
+    <button
+        class="m-btn"
+        onclick={() => history.redo()}
+        aria-label="Redo"
+        aria-disabled={!history.canRedo || undefined}
+        onmousedown={(e) => e.preventDefault()}><Icon name="redo" size={22} /></button
+    >
+{/snippet}
+
 <WorkspaceShell
+    phoneLead={viewport.phone && editing ? writingLead : undefined}
     title={heading}
     crumb={journalDate
         ? { label: 'Journals', href: resolve('/journals') }
@@ -268,36 +320,41 @@
           : null}
 >
     {#snippet phoneBar()}
-        {#if journalDate}
-            <button
-                class="month-btn"
-                onclick={() => (monthOpen = !monthOpen)}
-                aria-expanded={monthOpen}
+        {#if view === 'editor' && editing}
+            <span
+                class="saved middle"
+                class:failed={openEditor.saveState === 'failed'}
+                role="status"
             >
-                {monthLabel(journalDate)}
-                <span class="chev" class:up={monthOpen}><Icon name="chevron-down" size={16} /></span
-                >
-            </button>
+                {#if openEditor.saveState === 'saving'}
+                    Saving...
+                {:else if openEditor.saveState === 'failed'}
+                    Not saved
+                {:else}
+                    <Icon name="check" size={14} />Saved
+                {/if}
+            </span>
+            <button class="m-pill" onclick={toggleEditing}>Done</button>
         {:else}
-            <span class="phone-title">{activeDocument?.title ?? ''}</span>
-            {#if activeDocument?.doc_type === 'note'}
-                <PinToggle docId={activeDocument.id} pinned={activeDocument.pinned} />
-            {/if}
-        {/if}
-        <PhoneSyncDot />
-        {#if view === 'editor'}
-            {#if editing}
-                <span class="saved" class:failed={openEditor.saveState === 'failed'} role="status">
-                    {#if openEditor.saveState === 'saving'}
-                        Saving...
-                    {:else if openEditor.saveState === 'failed'}
-                        Not saved
-                    {:else}
-                        <Icon name="check" size={14} />Saved
-                    {/if}
-                </span>
-                <button class="m-pill" onclick={toggleEditing}>Done</button>
+            {#if journalDate}
+                <button
+                    class="month-btn"
+                    onclick={() => (monthOpen = !monthOpen)}
+                    aria-expanded={monthOpen}
+                >
+                    {monthLabel(journalDate)}
+                    <span class="chev" class:up={monthOpen}
+                        ><Icon name="chevron-down" size={16} /></span
+                    >
+                </button>
             {:else}
+                <span class="phone-title">{activeDocument?.title ?? ''}</span>
+                {#if activeDocument?.doc_type === 'note'}
+                    <PinToggle docId={activeDocument.id} pinned={activeDocument.pinned} />
+                {/if}
+            {/if}
+            <PhoneSyncDot />
+            {#if view === 'editor'}
                 <button class="m-btn" onclick={toggleEditing} aria-label="Edit">
                     <Icon name="edit" size={22} />
                 </button>
@@ -379,7 +436,7 @@
                     onSwipe: (direction) => stepDay(direction === 'left' ? 1 : -1),
                 }}
             >
-                {#if phoneJournal && journalDate}
+                {#if phoneJournal && journalDate && !editing}
                     <WeekStrip
                         date={journalDate}
                         today={new Date()}
@@ -465,6 +522,12 @@
         color: var(--text-muted);
     }
 
+    /* In the middle of the bar, between Redo and Done. */
+    .saved.middle {
+        flex: 1;
+        justify-content: center;
+    }
+
     .saved :global(.icon) {
         color: var(--status-ok);
     }
@@ -519,7 +582,24 @@
         margin-bottom: 18px;
     }
 
-    .doc-head.phone h1 {
+    /* Writing on a phone: only the title, smaller, so the lines being
+       written have the room above the keyboard. */
+    .doc-head.writing {
+        margin-bottom: 14px;
+    }
+
+    .doc-head.writing .eyebrow,
+    .doc-head.writing .meta {
+        display: none;
+    }
+
+    .doc-head.writing h1 {
+        margin: 0;
+        font-size: 24px;
+        line-height: 30px;
+    }
+
+    .doc-head.phone:not(.writing) h1 {
         margin: 8px 0 10px;
         font-size: 28px;
         line-height: 34px;

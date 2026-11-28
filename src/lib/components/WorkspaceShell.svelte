@@ -36,6 +36,12 @@
          */
         phoneBar?: Snippet;
         /**
+         * On a phone, what the header starts with in place of the menu
+         * button: Undo and Redo while writing, when the drawer is not what
+         * is wanted.
+         */
+        phoneLead?: Snippet;
+        /**
          * The page heads itself with a PageHead, its title on the sheet as
          * the design draws a list page, so there is no header bar above it
          * on a tablet or a desktop. A phone keeps its bar.
@@ -51,6 +57,7 @@
         actions,
         tools,
         phoneBar,
+        phoneLead,
         headless = false,
         children,
     }: Props = $props();
@@ -117,16 +124,20 @@
         <div class="main-content" class:flush={sidebarCollapsed || small}>
             {#if small && phoneBar}
                 <div class="phone-bar" bind:offsetHeight={headerHeight}>
-                    <button
-                        class="phone-menu"
-                        bind:this={sidebarToggle}
-                        onclick={() => (sidebarCollapsed = false)}
-                        aria-label="Open the sidebar"
-                        aria-expanded={!sidebarCollapsed}
-                        aria-controls="sidebar"
-                    >
-                        <Icon name="menu" size={22} />
-                    </button>
+                    {#if phoneLead}
+                        {@render phoneLead()}
+                    {:else}
+                        <button
+                            class="phone-menu"
+                            bind:this={sidebarToggle}
+                            onclick={() => (sidebarCollapsed = false)}
+                            aria-label="Open the sidebar"
+                            aria-expanded={!sidebarCollapsed}
+                            aria-controls="sidebar"
+                        >
+                            <Icon name="menu" size={22} />
+                        </button>
+                    {/if}
                     {@render phoneBar()}
                 </div>
             {:else if !headless || small}
