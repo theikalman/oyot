@@ -15,6 +15,9 @@
     import CalendarLegend from '$lib/help/CalendarLegend.svelte';
     import Keys from '$lib/help/Keys.svelte';
     import WorkspaceShell from '$lib/components/WorkspaceShell.svelte';
+    import Icon from '$lib/components/Icon.svelte';
+    import { sectionAt } from '$lib/editor/outline';
+    import { searchTerms } from '$lib/todos/todoSearch';
 
     // How to use Oyot, in one page: what its colours mean, every keyboard
     // shortcut, and what is worth knowing before it has to be found out.
@@ -71,13 +74,122 @@
 
     const SECTIONS = [
         { id: 'basics', title: 'The basics' },
-        { id: 'colors', title: 'Colors' },
+        { id: 'colors', title: 'What the colors mean' },
+        { id: 'gestures', title: 'Gestures' },
         { id: 'shortcuts', title: 'Keyboard shortcuts' },
         { id: 'writing', title: 'Writing' },
         { id: 'finding', title: 'Finding things' },
         { id: 'data', title: 'Devices and data' },
         { id: 'tips', title: 'Good to know' },
     ];
+
+    let switcherKeys = $derived(customShortcuts.keysFor('switcher'));
+
+    // ── The section being read ──
+    // Marked in the contents beside the page as it scrolls.
+    let scroller = $state<HTMLDivElement | null>(null);
+    let article = $state<HTMLDivElement | null>(null);
+    let current = $state(0);
+
+    $effect(() => {
+        const box = scroller;
+        if (!box) return;
+        let frame = 0;
+        const update = () => {
+            frame = 0;
+            const origin = box.getBoundingClientRect().top - box.scrollTop;
+            const tops = SECTIONS.map((section) => {
+                const el = document.getElementById(section.id);
+                return el && el.offsetParent !== null
+                    ? el.getBoundingClientRect().top - origin
+                    : Number.POSITIVE_INFINITY;
+            });
+            const end = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
+            current = end ? SECTIONS.length - 1 : sectionAt(tops, box.scrollTop, 80);
+        };
+        const onScroll = () => {
+            if (!frame) frame = requestAnimationFrame(update);
+        };
+        update();
+        box.addEventListener('scroll', onScroll, { passive: true });
+        return () => {
+            box.removeEventListener('scroll', onScroll);
+            if (frame) cancelAnimationFrame(frame);
+        };
+    });
+
+    // ── Search help ──
+    // What is typed narrows the page to the paragraphs, points and rows
+    // that have every word, and the sections with none of them go. The words
+    // are marked where the browser can mark text without changing the page.
+    let find = $state('');
+    let found = $state(0);
+    let hiddenSections = $state(new Set<string>());
+
+    const UNITS = 'p:not(.lead):not(.found), li, dl > div, tbody tr, .hcard, .state';
+
+    $effect(() => {
+        const root = article;
+        const terms = searchTerms(find);
+        if (!root) return;
+        const units = [...root.querySelectorAll<HTMLElement>(UNITS)];
+        const highlights = (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS
+            ?.highlights;
+        const ranges: Range[] = [];
+        let count = 0;
+        // eslint-disable-next-line svelte/prefer-svelte-reactivity -- built here, then assigned whole
+        const gone = new Set<string>();
+
+        for (const unit of units) unit.hidden = false;
+        for (const section of root.querySelectorAll('section')) section.hidden = false;
+
+        if (terms.length > 0) {
+            for (const unit of units) {
+                // A unit inside another is decided by the outer one.
+                if (unit.parentElement?.closest(UNITS) && root.contains(unit.parentElement))
+                    continue;
+                const text = unit.textContent?.toLocaleLowerCase() ?? '';
+                const hit = terms.every((term) => text.includes(term));
+                unit.hidden = !hit;
+                if (hit) count++;
+            }
+            for (const section of root.querySelectorAll('section')) {
+                const any = [...section.querySelectorAll<HTMLElement>(UNITS)].some(
+                    (unit) => !unit.hidden,
+                );
+                section.hidden = !any;
+                if (!any) gone.add(section.id);
+            }
+            if (highlights) {
+                const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+                for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                    const lower = node.textContent?.toLocaleLowerCase() ?? '';
+                    for (const term of terms) {
+                        for (
+                            let at = lower.indexOf(term);
+                            at >= 0;
+                            at = lower.indexOf(term, at + 1)
+                        ) {
+                            const range = new Range();
+                            range.setStart(node, at);
+                            range.setEnd(node, at + term.length);
+                            ranges.push(range);
+                        }
+                    }
+                }
+            }
+        }
+        found = count;
+        hiddenSections = gone;
+        if (highlights) {
+            const Highlight = (
+                globalThis as unknown as { Highlight?: new (...r: Range[]) => unknown }
+            ).Highlight;
+            if (Highlight && ranges.length > 0)
+                highlights.set('help-find', new Highlight(...ranges));
+            else highlights.delete('help-find');
+        }
+    });
 </script>
 
 <!-- A shortcut's keys as they are now: one the user changed has theirs. -->
@@ -91,73 +203,123 @@
 {/snippet}
 
 <WorkspaceShell title="Help">
-    <div class="help">
-        <div class="help-body">
+    {#snippet tools()}
+        <label class="field find">
+            <Icon name="search" size={16} />
+            <input
+                type="search"
+                placeholder="Search help"
+                bind:value={find}
+                aria-label="Search help"
+                onkeydown={(e) => e.key === 'Escape' && (find = '')}
+            />
+        </label>
+    {/snippet}
+    <div class="help" bind:this={scroller}>
+        <nav class="toc" aria-label="On this page">
+            <div class="set-h">On this page</div>
+            {#each SECTIONS as section, i (section.id)}
+                <a
+                    href="#{section.id}"
+                    class:on={i === current}
+                    class:gone={hiddenSections.has(section.id)}
+                    aria-current={i === current ? 'location' : undefined}>{section.title}</a
+                >
+            {/each}
+        </nav>
+        <div class="help-body" bind:this={article}>
+            <h1 class="title">How Oyot works</h1>
+            {#if find.trim()}
+                <p class="found" aria-live="polite">
+                    {found === 0
+                        ? `Nothing here mentions "${find.trim()}".`
+                        : `${found} ${found === 1 ? 'place mentions' : 'places mention'} "${find.trim()}".`}
+                </p>
+            {/if}
             <p class="lead">
-                How Oyot works, what its colors mean, and every keyboard shortcut it has.
+                What Oyot's colors mean, how to move around with a pointer or a finger, and every
+                keyboard shortcut it has.
                 {#if helpKeys.length > 0}
                     Press <Keys keys={helpKeys} {command} /> from anywhere to come back here.
                 {/if}
             </p>
 
-            <nav class="toc" aria-label="On this page">
-                {#each SECTIONS as section (section.id)}
-                    <a href="#{section.id}">{section.title}</a>
-                {/each}
-            </nav>
-
             <section id="basics" aria-labelledby="basics-title">
                 <h2 id="basics-title">The basics</h2>
-                <ul class="points">
-                    <li>
-                        <strong>Today's journal is waiting.</strong> Oyot opens on today's journal, so
-                        there is nowhere to file anything before you start. Every day has its own journal,
-                        named for its date.
-                    </li>
-                    <li>
-                        <strong>Notes are for everything else.</strong> Start one with the + beside Pinned
-                        notes in the sidebar, or with New note on the Notes page. A note you have just
-                        made opens ready to write in.
-                    </li>
-                    <li>
-                        <strong>Everything opens for reading.</strong> A stray tap cannot change a
-                        note you are only reading. To write, press Edit on the Read and Edit switch
-                        at the top right{#if editKeys.length > 0}, or <Keys
-                                keys={editKeys}
-                                {command}
-                            />. Read, or the same keys,{:else}. Read{/if} goes back to reading. Tasks
-                        can still be ticked off while you read. On a phone, swipe a journal sideways for
-                        the day before or after.
-                    </li>
-                    <li>
-                        <strong>Diagrams draw themselves.</strong> A code block whose language is
-                        <code>mermaid</code> (type <code>```mermaid</code> and press Enter to start one)
-                        shows as its diagram while you read. Press Edit to change its code. A code block's
-                        language shows in its top right corner.
-                    </li>
-                    <li>
-                        <strong>HTML can be seen as a page.</strong> While you read, a code block
-                        whose language is <code>html</code> has Show page and Show code above it, and
-                        Full size. A whole page, one that starts with a doctype, shows as the page to
-                        begin with. Nothing in it runs, nothing is loaded from the web, and links out
-                        of it do not open.
-                    </li>
-                    <li>
-                        <strong>Emails can go in a note.</strong> Type <code>/email</code> and
-                        choose Email to pick a <code>.eml</code> file, or paste or drop one onto the note.
-                        It sits on the line with its subject. Click it to read the email over the note,
-                        and save the files it carries; Close, Escape or Back returns to the note. Pictures
-                        from the web are not loaded, and nothing in the email runs. Search finds a note
-                        by what its emails say.
-                    </li>
-                    <li>
-                        <strong>There is nothing to save.</strong> What you write is saved as you type.
-                    </li>
-                    <li>
-                        <strong>Your notes stay yours.</strong> They are kept on this device and on the
-                        devices you pair it with. There is no account, and no server in between.
-                    </li>
-                </ul>
+                <div class="basics">
+                    <div class="hcard">
+                        <span class="icon-tile accent"><Icon name="today" size={18} /></span>
+                        <div class="lbl">Today's journal is waiting</div>
+                        <p>
+                            Oyot opens on today's journal, so there is nowhere to file anything
+                            before you start. Every day has its own journal, named for its date.
+                        </p>
+                    </div>
+                    <div class="hcard">
+                        <span class="icon-tile accent"><Icon name="notes" size={18} /></span>
+                        <div class="lbl">Notes are for everything else</div>
+                        <p>
+                            Start one with the pen at the top of the sidebar, the + beside Pinned
+                            for one that starts pinned, New note on the Notes page, or New note in
+                            the quick switcher. A note you have just made opens ready to write in.
+                        </p>
+                    </div>
+                    <div class="hcard">
+                        <span class="icon-tile accent"><Icon name="read" size={18} /></span>
+                        <div class="lbl">Everything opens for reading</div>
+                        <p>
+                            A stray tap cannot change a note you are only reading. To write, press
+                            Edit on the Read and Edit switch at the top right{#if editKeys.length > 0},
+                                or <Keys keys={editKeys} {command} />. Read, or the same keys,{:else}.
+                                Read{/if} goes back to reading. Tasks can still be ticked off while you
+                            read. On a phone, swipe a journal sideways for the day before or after.
+                        </p>
+                    </div>
+                    <div class="hcard">
+                        <span class="icon-tile accent"><Icon name="grid" size={18} /></span>
+                        <div class="lbl">Diagrams draw themselves</div>
+                        <p>
+                            A code block whose language is
+                            <code>mermaid</code> (type <code>```mermaid</code> and press Enter to start
+                            one) shows as its diagram while you read. Press Edit to change its code. A
+                            code block's language shows in its top right corner.
+                        </p>
+                    </div>
+                    <div class="hcard">
+                        <span class="icon-tile accent"><Icon name="open" size={18} /></span>
+                        <div class="lbl">HTML can be seen as a page</div>
+                        <p>
+                            While you read, a code block whose language is <code>html</code> has Show
+                            page and Show code above it, and Full size. A whole page, one that starts
+                            with a doctype, shows as the page to begin with. Nothing in it runs, nothing
+                            is loaded from the web, and links out of it do not open.
+                        </p>
+                    </div>
+                    <div class="hcard">
+                        <span class="icon-tile accent"><Icon name="enter" size={18} /></span>
+                        <div class="lbl">Emails can go in a note</div>
+                        <p>
+                            Type <code>/email</code> and choose Email to pick a <code>.eml</code> file,
+                            or paste or drop one onto the note. It sits on the line with its subject.
+                            Click it to read the email over the note, and save the files it carries; Close,
+                            Escape or Back returns to the note. Pictures from the web are not loaded,
+                            and nothing in the email runs. Search finds a note by what its emails say.
+                        </p>
+                    </div>
+                    <div class="hcard">
+                        <span class="icon-tile accent"><Icon name="check" size={18} /></span>
+                        <div class="lbl">There is nothing to save</div>
+                        <p>What you write is saved as you type.</p>
+                    </div>
+                    <div class="hcard">
+                        <span class="icon-tile accent"><Icon name="pin" size={18} /></span>
+                        <div class="lbl">Your notes stay yours</div>
+                        <p>
+                            They are kept on this device and on the devices you pair it with. There
+                            is no account, and no server in between.
+                        </p>
+                    </div>
+                </div>
             </section>
 
             <section id="colors" aria-labelledby="colors-title">
@@ -171,15 +333,16 @@
                 <CalendarLegend />
                 <ul class="points">
                     <li>
-                        Hold the pointer over a day with a dot, and it says what the dot means.
-                        Screen readers read out each day's date and what it holds.
+                        Hold the pointer over a day to see what it holds: its first open todos, how
+                        many are open, and its tags. Screen readers read out each day's date and
+                        what its dot means.
                     </li>
                     <li>
                         Click any day to open its journal, which starts one if there is none yet.
                     </li>
                     <li>
-                        The arrows move a month at a time. Today goes back to this month and opens
-                        today's journal.
+                        The arrows move a month at a time. Today, above the calendar, opens today's
+                        journal.
                     </li>
                     {#if todayKeys.length > 0 && previousDayKeys.length > 0 && nextDayKeys.length > 0}
                         <li>
@@ -233,6 +396,115 @@
                     <span class="chip link missing">Old plans</span>. A tag is a rounded grey chip,
                     such as <span class="chip tag">#home</span>.
                 </p>
+            </section>
+
+            <section id="gestures" aria-labelledby="gestures-title">
+                <h2 id="gestures-title">Gestures</h2>
+                <p>
+                    Everything has a pointer form and a touch form that end in the same place, and
+                    every gesture has a button that does the same.
+                </p>
+                <table class="gestures">
+                    <thead>
+                        <tr>
+                            <th scope="col">What you do</th>
+                            <th scope="col">Pointer and keys</th>
+                            <th scope="col">Touch, phone and tablet</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <th scope="row">Move between days</th>
+                            <td>
+                                {#if previousDayKeys.length > 0 && nextDayKeys.length > 0}<Keys
+                                        keys={previousDayKeys}
+                                        {command}
+                                    /> and <Keys keys={nextDayKeys} {command} />, or the{:else}The{/if}
+                                arrows beside the date
+                            </td>
+                            <td>Swipe left or right on the journal</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Pick a day</th>
+                            <td>
+                                Click the sidebar's calendar. Hold the pointer on a day to see what
+                                it holds first
+                            </td>
+                            <td>Tap the date, or pull the week strip down for the whole month</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Travel through time</th>
+                            <td>
+                                Journals has List, Month and Year; click a week in the year strip to
+                                jump to it, or hold Ctrl and scroll to step between them
+                            </td>
+                            <td
+                                >Pinch in on Journals for the year, spread your fingers for a month</td
+                            >
+                        </tr>
+                        <tr>
+                            <th scope="row">Go anywhere</th>
+                            <td>
+                                The sidebar{#if switcherKeys.length > 0}, or the quick switcher on <Keys
+                                        keys={switcherKeys}
+                                        {command}
+                                    />{/if}. Type <code>&gt;</code> in it for commands
+                            </td>
+                            <td>
+                                The tab bar for Today, Notes, Todos and Search; the drawer, from the
+                                menu button or a swipe in from the left edge, for the rest
+                            </td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Write, then read</th>
+                            <td>
+                                The Read and Edit switch{#if editKeys.length > 0}, or <Keys
+                                        keys={editKeys}
+                                        {command}
+                                    />{/if}
+                            </td>
+                            <td>Tap Edit to write, Done to read again</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Format and insert</th>
+                            <td>
+                                The toolbar at the foot of the page, <code>/</code> for the insert menu,
+                                and Markdown as you type
+                            </td>
+                            <td
+                                >The toolbar above the keyboard, and <code>/</code> for the insert menu</td
+                            >
+                        </tr>
+                        <tr>
+                            <th scope="row">Tick a todo</th>
+                            <td>Click its box, while reading or writing, or on the Todos page</td>
+                            <td>Tap its box, or swipe right on it on Todos</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Act on a note or a row</th>
+                            <td>Hover for its buttons, or right-click it for its menu</td>
+                            <td>Swipe a note left for Pin and Delete; hold it for every action</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Check devices now</th>
+                            <td>Check now, on Devices &amp; sync</td>
+                            <td>Pull down on Devices &amp; sync</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Close a dialog or a sheet</th>
+                            <td><Keys keys={['Escape']} {command} />, or click outside it</td>
+                            <td>Swipe the sheet down, or tap outside it</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Go back</th>
+                            <td>
+                                Back to Oyot, or <Keys keys={['Escape']} {command} />, leaves
+                                Settings
+                            </td>
+                            <td>The system's back gesture or button</td>
+                        </tr>
+                    </tbody>
+                </table>
             </section>
 
             <section id="shortcuts" aria-labelledby="shortcuts-title">
@@ -519,43 +791,221 @@
 </WorkspaceShell>
 
 <style>
+    /* The contents beside the page from a desktop's width, above it on a
+       narrower screen. */
     .help {
         flex: 1;
         overflow-y: auto;
-        padding: 28px 40px 64px;
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 0 40px 64px 20px;
+    }
+
+    .find {
+        width: 260px;
+        height: 32px;
     }
 
     .help-body {
-        max-width: 720px;
+        flex: 1;
+        min-width: 0;
+        max-width: 840px;
+        padding: 32px 24px 0;
         color: var(--text-primary);
         font-size: 14px;
         line-height: 1.6;
     }
 
+    .title {
+        margin: 0;
+        font-size: 30px;
+        line-height: 36px;
+        font-weight: 650;
+        letter-spacing: -0.024em;
+    }
+
     .lead {
-        margin: 0 0 12px;
+        margin: 8px 0 12px;
+        max-width: 620px;
         font-size: 15px;
+        line-height: 24px;
         color: var(--text-secondary);
+    }
+
+    .found {
+        margin: 10px 0 0;
+        font-size: 13px;
+        color: var(--text-muted);
     }
 
     .toc {
+        position: sticky;
+        top: 0;
+        width: 236px;
+        flex-shrink: 0;
         display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        margin-bottom: 8px;
+        flex-direction: column;
+        gap: 1px;
+        padding-top: 32px;
+    }
+
+    .toc .set-h {
+        margin-left: 12px;
     }
 
     .toc a {
-        padding: 4px 10px;
-        border: 1px solid var(--border-light);
-        border-radius: 14px;
+        position: relative;
+        display: flex;
+        align-items: center;
+        height: 32px;
+        padding: 0 12px;
+        border-radius: var(--radius-md);
         color: var(--text-secondary);
-        font-size: 13px;
+        font-size: 13.5px;
         text-decoration: none;
     }
 
     .toc a:hover {
         background: var(--bg-hover);
+        color: var(--text-primary);
+    }
+
+    .toc a.on {
+        background: var(--bg-hover);
+        color: var(--text-primary);
+        font-weight: 550;
+    }
+
+    .toc a.on::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        top: 8px;
+        bottom: 8px;
+        width: 2px;
+        border-radius: 2px;
+        background: var(--accent-color);
+    }
+
+    .toc a.gone {
+        display: none;
+    }
+
+    @media (max-width: 1199px) {
+        .help {
+            flex-direction: column;
+            padding: 0 24px 64px;
+        }
+
+        .toc {
+            position: static;
+            width: auto;
+            flex-direction: row;
+            flex-wrap: wrap;
+            gap: 6px;
+            padding: 24px 0 0;
+        }
+
+        .toc .set-h {
+            display: none;
+        }
+
+        .toc a {
+            height: auto;
+            padding: 4px 10px;
+            border: 1px solid var(--border-light);
+            border-radius: 14px;
+            font-size: 13px;
+        }
+
+        .toc a.on::before {
+            display: none;
+        }
+
+        .help-body {
+            width: 100%;
+            padding: 24px 0 0;
+        }
+    }
+
+    @media (max-width: 699px) {
+        .help {
+            padding: 0 16px 120px;
+        }
+
+        .find {
+            width: 160px;
+        }
+    }
+
+    /* ── The basics, as cards ── */
+    .basics {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+        gap: 12px;
+    }
+
+    .hcard {
+        padding: 18px;
+        border-radius: 14px;
+        background: var(--bg-raised);
+        box-shadow: 0 0 0 1px var(--border-color);
+    }
+
+    .hcard .lbl {
+        margin-top: 12px;
+        font-size: 14.5px;
+    }
+
+    .hcard p {
+        margin: 4px 0 0;
+        font-size: 13.5px;
+        line-height: 20px;
+        color: var(--text-secondary);
+    }
+
+    /* ── Gestures ── */
+    .gestures {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        border-radius: var(--radius-lg);
+        background: var(--bg-raised);
+        box-shadow: 0 0 0 1px var(--border-color);
+        overflow: hidden;
+        font-size: 13.5px;
+        line-height: 20px;
+    }
+
+    .gestures th,
+    .gestures td {
+        padding: 12px 16px;
+        text-align: left;
+        vertical-align: top;
+        border-top: 1px solid var(--border-color);
+    }
+
+    .gestures thead th {
+        border-top: none;
+        background: var(--code-bg);
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text-muted);
+    }
+
+    .gestures tbody th {
+        width: 26%;
+        font-weight: 550;
+    }
+
+    .gestures td {
+        color: var(--text-secondary);
+    }
+
+    /* Words found by Search help, where the browser can mark them. */
+    :global(::highlight(help-find)) {
+        background: var(--warn-bg);
         color: var(--text-primary);
     }
 
@@ -808,6 +1258,47 @@
         .command {
             flex-direction: column;
             gap: 4px;
+        }
+    }
+
+    @media (max-width: 699px) {
+        /* A row of three columns is too narrow on a phone: each gesture is
+           a block, its name over its two forms. */
+        .gestures thead {
+            display: none;
+        }
+
+        .gestures tr {
+            display: grid;
+            gap: 4px;
+            padding: 12px 16px;
+            border-top: 1px solid var(--border-color);
+        }
+
+        .gestures tbody tr:first-child {
+            border-top: none;
+        }
+
+        .gestures tbody th,
+        .gestures tbody td {
+            width: auto;
+            padding: 0;
+            border-top: none;
+        }
+
+        .gestures td::before {
+            display: block;
+            font-size: 11.5px;
+            font-weight: 600;
+            color: var(--text-muted);
+        }
+
+        .gestures td:nth-of-type(1)::before {
+            content: 'Pointer and keys';
+        }
+
+        .gestures td:nth-of-type(2)::before {
+            content: 'Touch';
         }
     }
 </style>
