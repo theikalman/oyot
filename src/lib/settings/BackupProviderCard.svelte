@@ -226,9 +226,9 @@
     }
 </script>
 
-<section class="settings-section">
-    <h2 class="section-title">{provider.name}</h2>
-    <div class="section-card">
+<section class="group">
+    <h2 class="set-h">{provider.name}</h2>
+    <div class="card">
         <div class="row">
             <div class="info">
                 <span class="label">{provider.name} account</span>
@@ -350,26 +350,6 @@
 {/if}
 
 <style>
-    .settings-section {
-        margin-bottom: 32px;
-    }
-
-    .section-title {
-        margin: 0 0 12px 0;
-        font-size: 14px;
-        font-weight: 600;
-        color: var(--text-secondary);
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-    }
-
-    .section-card {
-        background: var(--bg-secondary);
-        border: 1px solid var(--border-color);
-        border-radius: 12px;
-        overflow: hidden;
-    }
-
     .row {
         display: flex;
         justify-content: space-between;

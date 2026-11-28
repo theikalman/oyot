@@ -5,6 +5,10 @@
     import { formatLastSync } from '$lib/stores/sync';
     import { toasts } from '$lib/services/toast';
     import { BackupProviderCard, BackupScheduleCard, ImportBackupDialog } from '$lib/settings';
+    import { noteData } from '$lib/settings/noteData.svelte';
+    import { backupNeedsAttention } from '$lib/backup/health';
+    import Icon from '$lib/components/Icon.svelte';
+    import { onDestroy } from 'svelte';
     import {
         BACKUP_STATUS_EVENT,
         backUpToFile,
@@ -74,6 +78,15 @@
     let scheduleTrouble = $derived(
         schedule !== null && (schedule.paused !== null || schedule.failures > 0),
     );
+
+    // The card at the top: in the warning colours while there is no backup
+    // to rely on, or the last one failed, or the schedule has stopped.
+    let warn = $derived(backupNeedsAttention(status, schedule));
+
+    // Where imported notes went is not on this page, so an import of notes
+    // ends there, unless the user has gone elsewhere since.
+    let here = true;
+    onDestroy(() => (here = false));
 
     async function refresh() {
         try {
@@ -313,127 +326,154 @@
     title="Backup"
     description="A copy of every note, journal and image, kept somewhere other than your devices"
 >
-    <div class="settings-page">
-        <section class="settings-section">
-            <h2 class="section-title">Last backup</h2>
-            <div class="section-card">
-                <div class="status">
-                    {#if status === null}
-                        <span class="status-when">…</span>
-                    {:else if status.lastSuccess}
-                        {@const last = status.lastSuccess}
-                        <span
-                            class="status-when"
-                            title={fullDate(last.finishedAt ?? last.startedAt)}
-                        >
-                            {formatLastSync(last.finishedAt ?? last.startedAt)}
-                        </span>
-                        <span class="status-detail">
-                            {describe(last)} • {last.destinationLabel}
-                        </span>
-                    {:else}
-                        <span class="status-when">No backup yet</span>
-                        <span class="status-detail">
-                            Everything is only on your devices. A backup keeps a copy somewhere
-                            else.
-                        </span>
-                    {/if}
-                    {#if status?.running}
-                        <span class="status-running">Backing up now…</span>
-                    {:else if lastFailure}
-                        <span class="status-failed">
-                            The last attempt, {ago(lastFailure.startedAt)}, failed: {lastFailure.error ??
-                                'unknown error'}
-                        </span>
-                    {:else if lastCheck}
-                        <span class="status-detail">
-                            Checked {ago(lastCheck.startedAt)}: nothing has changed since.
-                        </span>
-                    {/if}
-                    {#if nextRun}
-                        <span class="status-next" class:trouble={scheduleTrouble}>{nextRun}</span>
-                    {/if}
+    <section class="status card" class:warn aria-label="Last backup">
+        <span class="icon-tile big"><Icon name={warn ? 'alert' : 'shield-check'} size={22} /></span>
+        <div class="grow">
+            {#if status === null}
+                <div class="when">…</div>
+            {:else if status.lastSuccess}
+                {@const last = status.lastSuccess}
+                <div class="when" title={fullDate(last.finishedAt ?? last.startedAt)}>
+                    Last backup {ago(last.finishedAt ?? last.startedAt)}
                 </div>
-            </div>
-        </section>
+                <div class="detail">{describe(last)} • {last.destinationLabel}</div>
+            {:else}
+                <div class="when">No backup yet</div>
+                <div class="detail">
+                    Everything is only on your devices. A backup keeps a copy somewhere else.
+                </div>
+            {/if}
+            {#if status?.running}
+                <div class="detail running">Backing up now…</div>
+            {:else if lastFailure}
+                <div class="detail failed">
+                    The last attempt, {ago(lastFailure.startedAt)}, failed: {lastFailure.error ??
+                        'unknown error'}
+                </div>
+            {:else if lastCheck}
+                <div class="detail">
+                    Checked {ago(lastCheck.startedAt)}: nothing has changed since.
+                </div>
+            {/if}
+            {#if nextRun}
+                <div class="detail next" class:trouble={scheduleTrouble}>{nextRun}</div>
+            {/if}
+        </div>
+        <button
+            class="btn primary lg"
+            onclick={handleBackUp}
+            disabled={busy}
+            aria-label="Back up now, to a file"
+            title="Every note, journal and image in one file, saved wherever you choose"
+        >
+            <Icon name="download" size={16} />{backingUp ? 'Backing up…' : 'Back up now'}
+        </button>
+    </section>
 
-        <section class="settings-section">
-            <h2 class="section-title">Back up</h2>
-            <div class="section-card">
-                <div class="setting-row">
-                    <div class="setting-info">
-                        <span class="setting-label">Back up to a file</span>
-                        <span class="setting-desc">
-                            Every note, journal and image in one file, saved wherever you choose
-                        </span>
+    {#each providers as provider (provider.id)}
+        <BackupProviderCard
+            {provider}
+            {busy}
+            onChanged={handleProvidersChanged}
+            onOpened={handleOpened}
+            {historyRevision}
+        />
+    {/each}
+
+    {#if schedule}
+        <BackupScheduleCard {schedule} {providers} onChanged={(changed) => (schedule = changed)} />
+    {/if}
+
+    <section class="group">
+        <h2 class="set-h">Restore</h2>
+        <div class="card">
+            <div class="srow">
+                <span class="icon-tile"><Icon name="upload" size={18} /></span>
+                <div class="grow">
+                    <div class="lbl">Import a backup</div>
+                    <div class="desc">
+                        Merges a backup file into this device. Nothing here is removed.
                     </div>
-                    <button class="action-btn" onclick={handleBackUp} disabled={busy}>
-                        {backingUp ? 'Backing up…' : 'Back up now'}
-                    </button>
                 </div>
+                <button class="btn" onclick={handleOpen} disabled={busy}>
+                    {opening ? 'Checking…' : 'Import'}
+                </button>
             </div>
-        </section>
+        </div>
+    </section>
 
-        <section class="settings-section">
-            <h2 class="section-title">Restore</h2>
-            <div class="section-card">
-                <div class="setting-row">
-                    <div class="setting-info">
-                        <span class="setting-label">Import a backup</span>
-                        <span class="setting-desc">
-                            Merges a backup file into this device. Nothing here is removed.
-                        </span>
+    <section class="group">
+        <h2 class="set-h">Markdown</h2>
+        <div class="card">
+            <div class="srow">
+                <span class="icon-tile"><Icon name="notes" size={18} /></span>
+                <div class="grow">
+                    <div class="lbl">Export as Markdown</div>
+                    <div class="desc">
+                        Every note as a Markdown file, with its images, in a zip. For reading
+                        elsewhere, not for restoring.
                     </div>
-                    <button class="action-btn" onclick={handleOpen} disabled={busy}>
-                        {opening ? 'Checking…' : 'Import…'}
-                    </button>
                 </div>
+                <button
+                    class="btn"
+                    onclick={() => void noteData.exportNotes()}
+                    disabled={noteData.exporting}
+                >
+                    {noteData.exporting ? 'Exporting…' : 'Export'}
+                </button>
             </div>
-        </section>
+            <div class="srow">
+                <span class="indent"></span>
+                <div class="grow">
+                    <div class="lbl">Import notes</div>
+                    <div class="desc">
+                        Make a note of each Markdown or HTML file you pick, exported from Oyot or
+                        written anywhere else
+                    </div>
+                </div>
+                <button
+                    class="btn"
+                    onclick={() => void noteData.importNotes(() => here)}
+                    disabled={noteData.importing}
+                >
+                    {noteData.importLabel}
+                </button>
+            </div>
+        </div>
+    </section>
 
-        {#each providers as provider (provider.id)}
-            <BackupProviderCard
-                {provider}
-                {busy}
-                onChanged={handleProvidersChanged}
-                onOpened={handleOpened}
-                {historyRevision}
-            />
-        {/each}
-
-        {#if schedule}
-            <BackupScheduleCard
-                {schedule}
-                {providers}
-                onChanged={(changed) => (schedule = changed)}
-            />
-        {/if}
-
+    <section class="group">
+        <h2 class="set-h">History</h2>
         {#if history.length > 0}
-            <section class="settings-section">
-                <h2 class="section-title">Recent backups</h2>
-                <div class="section-card">
-                    {#each history as entry (entry.record.id)}
-                        {@const record = entry.record}
-                        <div class="history-row">
-                            <span
-                                class="history-dot"
-                                class:ok={record.status === 'success'}
-                                class:failed={record.status === 'failed'}
-                                aria-hidden="true"
-                            ></span>
-                            <div class="history-info">
-                                <span class="history-label">{record.destinationLabel}</span>
-                                <span class="history-desc">
-                                    {fullDate(record.startedAt)} • {outcome(entry)}
-                                </span>
+            <div class="card">
+                {#each history as entry (entry.record.id)}
+                    {@const record = entry.record}
+                    <div class="history-row">
+                        <span
+                            class="history-dot"
+                            class:ok={record.status === 'success'}
+                            class:failed={record.status === 'failed'}
+                            aria-hidden="true"
+                        ></span>
+                        <div class="grow">
+                            <div class="history-label">{record.destinationLabel}</div>
+                            <div class="desc">
+                                {fullDate(record.startedAt)} • {outcome(entry)}
                             </div>
                         </div>
-                    {/each}
+                    </div>
+                {/each}
+            </div>
+        {:else}
+            <div class="card empty">
+                <Icon name="history" size={22} />
+                <div class="lbl">Nothing here yet</div>
+                <div class="desc">
+                    Each backup you make shows up here, with when it was made and where it went.
                 </div>
-            </section>
+            </div>
         {/if}
-    </div>
+    </section>
 </SettingsShell>
 
 {#if preview && plan}
@@ -447,116 +487,96 @@
 {/if}
 
 <style>
-    .settings-page {
-        display: block;
+    .grow {
+        flex: 1 1 200px;
+        min-width: 0;
     }
 
-    .settings-section {
-        margin-bottom: 32px;
+    .indent {
+        width: 36px;
+        flex: none;
     }
 
-    .section-title {
-        margin: 0 0 12px 0;
-        font-size: 14px;
-        font-weight: 600;
-        color: var(--text-secondary);
-    }
-
-    .section-card {
-        background: var(--bg-raised);
-        border: 1px solid var(--border-color);
-        border-radius: 12px;
-        overflow: hidden;
+    @media (max-width: 699px) {
+        .indent {
+            display: none;
+        }
     }
 
     .status {
         display: flex;
-        flex-direction: column;
-        gap: 4px;
-        padding: 16px;
-    }
-
-    .status-when {
-        font-size: 18px;
-        font-weight: 600;
-        color: var(--text-primary);
-    }
-
-    .status-detail {
-        font-size: 13px;
-        color: var(--text-muted);
-        overflow-wrap: anywhere;
-    }
-
-    .status-running {
-        margin-top: 8px;
-        font-size: 13px;
-        color: var(--status-pending);
-    }
-
-    .status-next {
-        margin-top: 8px;
-        font-size: 13px;
-        color: var(--text-secondary);
-        overflow-wrap: anywhere;
-    }
-
-    .status-next.trouble {
-        color: var(--status-pending);
-    }
-
-    .status-failed {
-        margin-top: 8px;
-        font-size: 13px;
-        color: var(--status-error);
-        overflow-wrap: anywhere;
-    }
-
-    .setting-row {
-        display: flex;
-        justify-content: space-between;
+        flex-wrap: wrap;
         align-items: center;
-        gap: 16px;
-        padding: 16px;
+        gap: 12px 16px;
+        padding: 20px;
     }
 
-    .setting-info {
+    .status.warn {
+        background: var(--warn-bg);
+        box-shadow: inset 0 0 0 1px var(--border-color);
+    }
+
+    .icon-tile.big {
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
+        background: var(--bg-raised);
+        color: var(--status-ok);
+        box-shadow: none;
+    }
+
+    .status:not(.warn) .icon-tile.big {
+        background: var(--code-bg);
+    }
+
+    .status.warn .icon-tile.big {
+        color: var(--warn-text);
+    }
+
+    .when {
+        font-size: 17px;
+        font-weight: 650;
+        color: var(--text-primary);
+    }
+
+    .detail {
+        margin-top: 2px;
+        font-size: 13.5px;
+        line-height: 19px;
+        color: var(--text-muted);
+        overflow-wrap: anywhere;
+    }
+
+    .status.warn .detail {
+        color: var(--warn-text);
+    }
+
+    .detail.running,
+    .detail.next.trouble {
+        color: var(--status-pending);
+    }
+
+    .detail.failed {
+        color: var(--error-text, var(--status-error));
+    }
+
+    .detail.next {
+        margin-top: 6px;
+        color: var(--text-secondary);
+    }
+
+    .empty {
         display: flex;
         flex-direction: column;
-        gap: 4px;
-    }
-
-    .setting-label {
-        font-weight: 500;
-        color: var(--text-primary);
-        font-size: 15px;
-    }
-
-    .setting-desc {
-        font-size: 13px;
+        align-items: center;
+        gap: 8px;
+        padding: 28px;
+        text-align: center;
         color: var(--text-muted);
     }
 
-    .action-btn {
-        padding: 10px 18px;
-        background: var(--bg-primary);
-        border: 1px solid var(--border-color);
-        border-radius: 10px;
-        font-size: 14px;
-        font-weight: 500;
-        cursor: pointer;
-        color: var(--text-primary);
-        transition: background-color 0.15s;
-        white-space: nowrap;
-    }
-
-    .action-btn:hover:not(:disabled) {
-        background: var(--bg-hover);
-    }
-
-    .action-btn:disabled {
-        cursor: default;
-        color: var(--text-muted);
+    .empty .desc {
+        max-width: 380px;
     }
 
     .history-row {
@@ -587,22 +607,9 @@
         background: var(--status-error);
     }
 
-    .history-info {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        min-width: 0;
-    }
-
     .history-label {
         font-size: 14px;
         color: var(--text-primary);
-        overflow-wrap: anywhere;
-    }
-
-    .history-desc {
-        font-size: 12px;
-        color: var(--text-muted);
         overflow-wrap: anywhere;
     }
 </style>
