@@ -3,6 +3,7 @@
     import { indexRevision } from '$lib/stores/derivedIndex';
     import { openDocument, openTag } from '$lib/services/navigation';
     import { loadTagsByDocument } from '$lib/services/tags';
+    import { loadPreviews } from '$lib/services/previews';
     import { tick } from 'svelte';
     import { journalTitleFor, monthLabel } from '$lib/calendar/calendar';
     import { openJournal } from '$lib/services/journals';
@@ -63,6 +64,24 @@
     let shown = $derived(
         groupByMonth(hideEmpty ? entries.filter((e: JournalEntry) => e.hasContent) : entries),
     );
+
+    // What each day opens with, beside its date in the list, so a day says
+    // something more than which one it is. Asked again when anything changes.
+    let previews = $state<Map<string, string>>(new Map());
+    $effect(() => {
+        if (view !== 'list') return;
+        const ids = entries.filter((e: JournalEntry) => e.hasContent).map((e) => e.id);
+        void $indexRevision;
+        let live = true;
+        loadPreviews(ids)
+            .then((loaded) => {
+                if (live) previews = loaded;
+            })
+            .catch((error) => console.warn('[journals] could not read previews:', error));
+        return () => {
+            live = false;
+        };
+    });
 
     // Held in state rather than read at render time, so a page left open
     // overnight stops calling yesterday's entry "Today".
@@ -312,7 +331,17 @@
                                                   })}</span
                                         >
                                     </button>
-                                    <span class="day-tags">{@render tagsOf(entry.tags)}</span>
+                                    <span class="day-tags">
+                                        {#if previews.get(entry.id)}
+                                            <button
+                                                class="preview"
+                                                tabindex="-1"
+                                                onclick={() => open(entry)}
+                                                >{previews.get(entry.id)}</button
+                                            >
+                                        {/if}
+                                        {@render tagsOf(entry.tags)}
+                                    </span>
                                     <span class="day-status">{@render statusOf(entry)}</span>
                                 </li>
                             {/if}
@@ -623,6 +652,29 @@
         gap: 6px;
         min-width: 0;
         overflow: hidden;
+    }
+
+    .day-tags > :global(*) {
+        flex-shrink: 0;
+    }
+
+    /* The day's opening words, giving way to its tags when there is not
+       room for both. Not a stop for Tab: the day's number opens it too. */
+    .day-tags > .preview {
+        flex: 0 1 auto;
+        min-width: 0;
+        margin-right: 4px;
+        padding: 0;
+        border: none;
+        background: none;
+        color: var(--text-primary);
+        font: inherit;
+        font-size: 14px;
+        text-align: left;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        cursor: pointer;
     }
 
     .more {
