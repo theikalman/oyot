@@ -50,7 +50,18 @@ These were checked and need no work beyond the shared parts in Phase 0:
     sidebar's search box already did.
   - D1: the opening words, not the first line: the index has no lines.
   - The changelog gets its entries with the version bump.
-- Next: Phase 1, Today on desktop (G1 to G4).
+- Phase 1: done on `feat/redesign-foundations` (2026-11-28). Differences from
+  the plan below:
+  - G1: the note's pin stays a button in the header beside More, as T-Notes
+    draws it, as well as being in More.
+  - G2: a note's head is left out on a phone, whose bar already names it.
+  - G3: the panel lists headings down to level 3; the bar of links under
+    the page stays where the panel is not shown.
+  - G4: the card reads from a new `document_peek` command rather than the
+    todo index, and shows the opening words when no todo is open. It
+    replaces the day's native tooltip.
+  - Decision 2 is done: the calendar's Today button is gone.
+- Next: Phase 2, the index pages (G8, G9, G10, G7, G11).
 
 ## The gaps at a glance
 
