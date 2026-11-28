@@ -8,6 +8,8 @@ import type { MenuItem } from './items';
 
 export interface DocumentActions {
     open: () => unknown;
+    /** The Todos page, narrowed to this document's. */
+    showTodos: () => unknown;
     togglePin: () => unknown;
     rename: () => unknown;
     exportMarkdown: () => unknown;
@@ -23,12 +25,14 @@ export interface DocumentMenuOptions {
 }
 
 export function documentItems(
-    doc: Pick<DocumentSummary, 'doc_type' | 'pinned'>,
+    doc: Pick<DocumentSummary, 'doc_type' | 'pinned' | 'todo_count'>,
     act: DocumentActions,
     options: DocumentMenuOptions = {},
 ): MenuItem[] {
     const items: MenuItem[] = [];
     if (options.open ?? true) items.push({ label: 'Open', icon: 'open', run: act.open });
+    if (doc.todo_count > 0)
+        items.push({ label: 'Show its todos', icon: 'todos', run: act.showTodos });
 
     if (doc.doc_type === 'note') {
         items.push(

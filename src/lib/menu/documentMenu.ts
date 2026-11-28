@@ -1,4 +1,6 @@
 import type { DocumentSummary } from '$lib/types';
+import { goto } from '$app/navigation';
+import { resolve } from '$app/paths';
 import { openDocument } from '$lib/services/navigation';
 import { setPinned } from '$lib/services/documentActions';
 import { toasts } from '$lib/services/toast';
@@ -50,6 +52,8 @@ export function documentMenu(doc: DocumentSummary, callbacks: DocumentMenuCallba
         doc,
         {
             open: () => openDocument(doc.id),
+            // eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved, with a query added
+            showTodos: () => goto(`${resolve('/todos')}?doc=${encodeURIComponent(doc.id)}`),
             togglePin: () => togglePin(doc),
             rename: () => callbacks.onRename(doc),
             exportMarkdown: () => exportMarkdown(doc),
