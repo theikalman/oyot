@@ -83,7 +83,19 @@ These were checked and need no work beyond the shared parts in Phase 0:
     44px on any touch screen. The emoji list and the tag and link pickers
     share its new look.
   - G16: the edge swipe still opens the drawer while writing.
-- Next: Phase 4, the quick switcher and Help (G6, G12).
+- Phase 4: done on `feat/redesign-foundations` (2026-11-29). Differences from
+  the plan below:
+  - G6: up to two notes and four journals found by what they say join
+    those found by title. The > commands are the places, New note, Show
+    or hide the sidebar, and Edit or read for the open page; each part of
+    the app offers its own while on screen. The sidebar's pen now starts a
+    note that is not pinned.
+  - G12: Search help marks words with the CSS Custom Highlight API, so a
+    webview without it filters without marking. The design's rows for
+    zooming images, and the edge swipe going back inside a note, are left
+    out of Gestures until the app does them. The basics are eight cards,
+    as the page had eight points.
+- Next: Phase 5, tablet (G13 to G15).
 
 ## The gaps at a glance
 
