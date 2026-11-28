@@ -2,9 +2,8 @@
     import { appStore, theme } from '$lib/stores/app';
     import { saveTheme } from '$lib/services/theme';
     import { toasts } from '$lib/services/toast';
-    import { colorSchemeFamilies, type ColorSchemeId } from '$lib/theme/schemes';
-
-    const families = colorSchemeFamilies();
+    import { COLOR_SCHEMES, type ColorSchemeId } from '$lib/theme/schemes';
+    import Icon from '$lib/components/Icon.svelte';
 
     // Applied at once and saved after, so the choice shows without waiting on
     // Rust; a save that fails leaves it applied for this run and says so.
@@ -20,75 +19,50 @@
 </script>
 
 <div class="picker" role="radiogroup" aria-label="Color scheme">
-    {#each families as { family, schemes } (family)}
-        <div class="family">
-            <span class="family-name">{family}</span>
-            <div class="options">
-                {#each schemes as scheme (scheme.id)}
-                    <label class="option" class:selected={$theme === scheme.id}>
-                        <input
-                            type="radio"
-                            name="color-scheme"
-                            value={scheme.id}
-                            checked={$theme === scheme.id}
-                            onchange={() => choose(scheme.id)}
-                        />
-                        <!-- Drawn in the scheme's own colours: its block in
-                             schemes.css applies to any element carrying it. -->
-                        <span class="preview" data-scheme={scheme.id} aria-hidden="true">
-                            <span class="preview-sidebar">
-                                <span class="preview-line short"></span>
-                                <span class="preview-line accent"></span>
-                                <span class="preview-line short"></span>
-                            </span>
-                            <span class="preview-page">
-                                <span class="preview-line title"></span>
-                                <span class="preview-line"></span>
-                                <span class="preview-line muted"></span>
-                                <span class="preview-dots">
-                                    <span class="dot ok"></span>
-                                    <span class="dot todo"></span>
-                                    <span class="dot error"></span>
-                                </span>
-                            </span>
-                        </span>
-                        <span class="option-label">
-                            <span class="option-name">{scheme.name}</span>
-                            <span class="option-appearance">
-                                {scheme.appearance === 'light' ? 'Light' : 'Dark'}
-                            </span>
-                        </span>
-                    </label>
-                {/each}
-            </div>
-        </div>
+    {#each COLOR_SCHEMES as scheme (scheme.id)}
+        <label class="option" class:selected={$theme === scheme.id}>
+            <input
+                type="radio"
+                name="color-scheme"
+                value={scheme.id}
+                checked={$theme === scheme.id}
+                onchange={() => choose(scheme.id)}
+            />
+            <!-- Drawn in the scheme's own colours: its block in schemes.css
+                 applies to any element carrying it. -->
+            <span class="preview" data-scheme={scheme.id} aria-hidden="true">
+                <span class="pv-sb"><i class="a"></i><i></i><i></i><i></i></span>
+                <span class="pv-sh">
+                    <i class="t"></i>
+                    <span class="pv-row"><i class="o"></i><i class="l"></i></span>
+                    <span class="pv-row"><i class="o"></i><i class="l"></i></span>
+                    <i class="b"></i>
+                </span>
+            </span>
+            <span class="option-label">
+                <span class="option-name">{scheme.family} {scheme.name}</span>
+                <span class="option-appearance">
+                    {scheme.appearance === 'light' ? 'Light' : 'Dark'}
+                </span>
+            </span>
+            {#if $theme === scheme.id}
+                <span class="check" aria-hidden="true"><Icon name="check" size={12} /></span>
+            {/if}
+        </label>
     {/each}
 </div>
 
 <style>
     .picker {
-        display: flex;
-        flex-direction: column;
-        gap: 16px;
-        padding: 0 16px 16px;
-    }
-
-    .family {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-    }
-
-    .family-name {
-        font-size: 13px;
-        font-weight: 500;
-        color: var(--text-secondary);
-    }
-
-    .options {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-        gap: 10px;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+    }
+
+    @media (max-width: 899px) {
+        .picker {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
     }
 
     .option {
@@ -96,24 +70,21 @@
         display: flex;
         flex-direction: column;
         gap: 8px;
-        padding: 8px;
-        border: 1px solid var(--border-color);
-        border-radius: 10px;
-        background: var(--bg-primary);
+        padding: 7px;
+        border-radius: 14px;
+        background: var(--bg-raised);
+        box-shadow: 0 0 0 1px var(--border-color);
         cursor: pointer;
-        transition: border-color 0.15s;
     }
 
     @media (hover: hover) {
         .option:hover {
-            border-color: var(--border-light);
-            background: var(--bg-hover);
+            box-shadow: 0 0 0 1px var(--border-light);
         }
     }
 
     .option.selected {
-        border-color: var(--accent-color);
-        box-shadow: 0 0 0 1px var(--accent-color);
+        box-shadow: 0 0 0 2px var(--accent-color);
     }
 
     /* The radio itself is not drawn, the card is, but it stays in the page
@@ -134,80 +105,76 @@
 
     .preview {
         display: flex;
-        height: 56px;
-        border-radius: 6px;
+        gap: 5px;
+        height: 86px;
+        padding: 6px;
+        border-radius: 9px;
         overflow: hidden;
-        border: 1px solid var(--border-color);
-        background: var(--bg-primary);
-    }
-
-    .preview-sidebar {
-        display: flex;
-        flex-direction: column;
-        gap: 5px;
-        width: 30%;
-        padding: 8px 6px;
         background: var(--bg-secondary);
-        border-right: 1px solid var(--border-color);
     }
 
-    .preview-page {
+    .preview i {
+        display: block;
+        height: 5px;
+        border-radius: 3px;
+        background: var(--border-light);
+    }
+
+    .pv-sb {
+        width: 26%;
         display: flex;
         flex-direction: column;
         gap: 5px;
-        flex: 1;
-        padding: 8px;
+        padding: 4px 2px;
     }
 
-    .preview-line {
-        display: block;
-        height: 4px;
-        border-radius: 2px;
-        background: var(--text-secondary);
-    }
-
-    .preview-line.short {
-        width: 70%;
-        background: var(--text-muted);
-    }
-
-    .preview-line.accent {
+    .pv-sb i.a {
+        width: 60%;
+        height: 7px;
+        margin-bottom: 2px;
         background: var(--accent-color);
     }
 
-    .preview-line.title {
-        width: 60%;
-        height: 5px;
+    .pv-sh {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        padding: 8px;
+        border-radius: 6px;
+        background: var(--bg-primary);
+        box-shadow: var(--shadow-sheet);
+    }
+
+    .pv-sh i.t {
+        width: 55%;
+        height: 7px;
         background: var(--text-primary);
     }
 
-    .preview-line.muted {
-        width: 80%;
-        background: var(--text-muted);
-    }
-
-    .preview-dots {
+    .pv-row {
         display: flex;
+        align-items: center;
         gap: 4px;
+    }
+
+    .pv-row i.o {
+        width: 7px;
+        height: 7px;
+        border-radius: 2px;
+        background: transparent;
+        box-shadow: inset 0 0 0 1.5px var(--todo-open);
+    }
+
+    .pv-row i.l {
+        flex: 1;
+    }
+
+    .pv-sh i.b {
+        width: 36%;
+        height: 9px;
         margin-top: auto;
-    }
-
-    .dot {
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-    }
-
-    .dot.ok {
-        background: var(--status-ok);
-    }
-
-    .dot.todo {
-        background: var(--todo-open);
-    }
-
-    .dot.error {
-        background: var(--status-error);
+        background: var(--accent-color);
     }
 
     .option-label {
@@ -215,16 +182,35 @@
         justify-content: space-between;
         align-items: baseline;
         gap: 6px;
+        padding: 0 4px 2px;
     }
 
     .option-name {
-        font-size: 14px;
-        font-weight: 500;
+        font-size: 13px;
+        font-weight: 550;
         color: var(--text-primary);
     }
 
     .option-appearance {
-        font-size: 12px;
+        font-size: 11.5px;
         color: var(--text-muted);
+    }
+
+    .check {
+        position: absolute;
+        top: 12px;
+        right: 12px;
+        display: grid;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: var(--accent-color);
+        color: var(--on-accent);
+        box-shadow: 0 0 0 2px var(--bg-raised);
+    }
+
+    .check :global(.icon) {
+        stroke-width: 3;
     }
 </style>

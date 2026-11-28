@@ -8,24 +8,34 @@
     // platform. A phone keeps the system's picker, which suits a finger.
     interface Props {
         value: T;
-        options: readonly { value: T; label: string }[];
+        options: readonly { value: T; label: string; disabled?: boolean }[];
         /** What is being chosen, read out with the choice: "Sort by". */
         label: string;
+        /** Told of a choice the user makes, after `value` has it. */
+        onchange?: (value: T) => void;
+        disabled?: boolean;
     }
 
-    let { value = $bindable(), options, label }: Props = $props();
+    let { value = $bindable(), options, label, onchange, disabled = false }: Props = $props();
 
     let button = $state<HTMLButtonElement | null>(null);
     let chosen = $derived(options.find((o) => o.value === value)?.label ?? '');
 
+    function pick(next: T) {
+        if (next === value) return;
+        value = next;
+        onchange?.(next);
+    }
+
     function show() {
-        if (!button) return;
+        if (!button || disabled) return;
         menu.toggle(
             button,
             options.map((option) => ({
                 label: option.label,
                 icon: option.value === value ? 'check' : undefined,
-                run: () => (value = option.value),
+                disabled: option.disabled,
+                run: () => pick(option.value),
             })),
             label,
         );
@@ -33,9 +43,15 @@
 </script>
 
 {#if viewport.phone}
-    <select class="select native" bind:value aria-label={label}>
+    <select
+        class="select native"
+        {value}
+        {disabled}
+        onchange={(e) => pick(e.currentTarget.value as T)}
+        aria-label={label}
+    >
         {#each options as option (option.value)}
-            <option value={option.value}>{option.label}</option>
+            <option value={option.value} disabled={option.disabled}>{option.label}</option>
         {/each}
     </select>
 {:else}
@@ -43,6 +59,7 @@
         class="select"
         bind:this={button}
         onclick={show}
+        {disabled}
         aria-label="{label}: {chosen}"
         aria-haspopup="menu"
         aria-expanded={menu.isOpenAt(button ?? undefined)}
