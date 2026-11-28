@@ -119,12 +119,14 @@
 <svelte:window onkeydown={handleKeydown} />
 
 <main class="app" style:--workspace-header-height="{headerHeight}px">
-    <!-- On a phone, a swipe in from the left edge opens the drawer, and one
-         back across closes it. -->
+    <!-- On a phone or a tablet, a swipe in from the left edge opens the
+         sidebar over the page, and one back across closes it. A tablet's
+         rail has the button and the sync dot the header would have. -->
     <div
         class="workspace"
         use:swipe={{
-            accept: (e) => small && (!sidebarCollapsed || e.touches[0].clientX < 28),
+            accept: (e) =>
+                (small || viewport.tablet) && (!sidebarCollapsed || e.touches[0].clientX < 28),
             onSwipe: (direction) => {
                 if (direction === 'right' && sidebarCollapsed) sidebarCollapsed = false;
                 else if (direction === 'left' && !sidebarCollapsed) sidebarCollapsed = true;
@@ -158,7 +160,7 @@
                         <!-- Brings the sidebar back, or opens it as a drawer on a
                          phone. While the sidebar is out, its own button hides
                          it again, so this one is not needed. -->
-                        {#if sidebarCollapsed}
+                        {#if sidebarCollapsed && !viewport.tablet}
                             <button
                                 class="sidebar-toggle"
                                 bind:this={sidebarToggle}
@@ -194,7 +196,7 @@
                         {@render tools?.()}
                         <!-- The sidebar's foot says how sync stands; with the
                          sidebar away, the header does. -->
-                        {#if sidebarCollapsed}
+                        {#if sidebarCollapsed && !viewport.tablet}
                             <SyncStatus />
                         {/if}
                     </div>

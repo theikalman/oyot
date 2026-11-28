@@ -36,7 +36,8 @@
         return () => shell?.setSidebarToggle(null);
     });
 
-    let away = $derived(!viewport.phone && (shell?.sidebarCollapsed ?? false));
+    // A tablet's rail has the button and the sync dot already.
+    let away = $derived(viewport.desktop && (shell?.sidebarCollapsed ?? false));
 </script>
 
 <header class="pg-head" class:phone={viewport.phone} class:compact>

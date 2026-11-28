@@ -58,3 +58,8 @@ export const viewport = {
 export function isPhone(): boolean {
     return typeof window !== 'undefined' && window.matchMedia(PHONE_QUERY).matches;
 }
+
+/** Phone- or tablet-sized right now: where the sidebar folds away. */
+export function isFolded(): boolean {
+    return typeof window !== 'undefined' && window.matchMedia(TABLET_QUERY).matches;
+}
