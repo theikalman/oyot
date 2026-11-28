@@ -1,5 +1,6 @@
 <script lang="ts">
     import { invoke } from '@tauri-apps/api/core';
+    import type { Snippet } from 'svelte';
     import { documents } from '$lib/stores/app';
     import { indexRevision } from '$lib/stores/derivedIndex';
     import { openDocument, openTag } from '$lib/services/navigation';
@@ -16,9 +17,15 @@
     // to and is linked from. Read from the editor as the user types.
     interface Props {
         docId: string;
+        /**
+         * A tablet's form, beside a journal: the month at its head, sized
+         * for a finger, then the page's sections, and nothing else.
+         */
+        calendar?: Snippet;
     }
 
-    let { docId }: Props = $props();
+    let { docId, calendar }: Props = $props();
+    let tablet = $derived(calendar !== undefined);
 
     const EMPTY: Outline = { sections: [], tags: [], links: [] };
     let outline = $state<Outline>(EMPTY);
@@ -126,7 +133,10 @@
     });
 </script>
 
-<aside class="outline" aria-label="About this page">
+<aside class="outline" class:tablet aria-label="About this page">
+    {#if calendar}
+        <section class="cal">{@render calendar()}</section>
+    {/if}
     {#if outline.sections.length > 0}
         <section>
             <h2 class="set-h">On this page</h2>
@@ -150,7 +160,7 @@
         </section>
     {/if}
 
-    {#if outline.tags.length > 0}
+    {#if outline.tags.length > 0 && !tablet}
         <section>
             <h2 class="set-h">Tags here</h2>
             <div class="tags">
@@ -167,28 +177,30 @@
         </section>
     {/if}
 
-    <section>
-        {#if linksTo.length > 0}
-            <h2 class="set-h">Links to</h2>
-            {#each linksTo as doc (doc.id)}
-                <button class="row link" onclick={() => openDocument(doc.id)}>
-                    <Icon name={doc.doc_type === 'journal' ? 'journals' : 'note'} size={16} />
-                    <span class="name">{nameOf(doc)}</span>
-                </button>
-            {/each}
-        {/if}
-        <h2 class="set-h" class:gap={linksTo.length > 0}>Linked from</h2>
-        {#if linkedFrom.length > 0}
-            {#each linkedFrom as doc (doc.id)}
-                <button class="row link" onclick={() => openDocument(doc.id)}>
-                    <Icon name={doc.doc_type === 'journal' ? 'journals' : 'note'} size={16} />
-                    <span class="name">{nameOf(doc)}</span>
-                </button>
-            {/each}
-        {:else}
-            <p class="none">No note links here yet.</p>
-        {/if}
-    </section>
+    {#if !tablet}
+        <section>
+            {#if linksTo.length > 0}
+                <h2 class="set-h">Links to</h2>
+                {#each linksTo as doc (doc.id)}
+                    <button class="row link" onclick={() => openDocument(doc.id)}>
+                        <Icon name={doc.doc_type === 'journal' ? 'journals' : 'note'} size={16} />
+                        <span class="name">{nameOf(doc)}</span>
+                    </button>
+                {/each}
+            {/if}
+            <h2 class="set-h" class:gap={linksTo.length > 0}>Linked from</h2>
+            {#if linkedFrom.length > 0}
+                {#each linkedFrom as doc (doc.id)}
+                    <button class="row link" onclick={() => openDocument(doc.id)}>
+                        <Icon name={doc.doc_type === 'journal' ? 'journals' : 'note'} size={16} />
+                        <span class="name">{nameOf(doc)}</span>
+                    </button>
+                {/each}
+            {:else}
+                <p class="none">No note links here yet.</p>
+            {/if}
+        </section>
+    {/if}
 </aside>
 
 <style>
@@ -243,6 +255,29 @@
 
     .row.sub {
         padding-left: 22px;
+    }
+
+    /* A tablet's: wider, for the month, with rows for a finger. Left out
+       where the page would be too narrow to read beside it. */
+    .outline.tablet {
+        width: 330px;
+        gap: 40px;
+        padding: 20px 18px;
+    }
+
+    .outline.tablet .row {
+        min-height: 44px;
+        font-size: 15px;
+    }
+
+    .outline.tablet .open {
+        font-size: 13px;
+    }
+
+    @media (max-width: 999px) {
+        .outline.tablet {
+            display: none;
+        }
     }
 
     .row.link {

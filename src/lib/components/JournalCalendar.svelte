@@ -13,6 +13,7 @@
     import { dayLabel, dayMarks, type DayMark } from '$lib/calendar/dayMarks';
     import CalendarDay from './CalendarDay.svelte';
     import DayPeek from './DayPeek.svelte';
+    import { pinch } from '$lib/gestures/pinch';
     import Icon from './Icon.svelte';
 
     interface Props {
@@ -23,9 +24,20 @@
         /** Today, tracked by the parent so it moves at midnight. */
         today: Date;
         onPick: (journalTitle: string) => void;
+        /** Sized for a finger, beside a journal on a tablet. */
+        touch?: boolean;
+        /** Two fingers closing on it, for the year. */
+        onPinchIn?: () => void;
     }
 
-    let { journals, currentJournalTitle, today, onPick }: Props = $props();
+    let {
+        journals,
+        currentJournalTitle,
+        today,
+        onPick,
+        touch = false,
+        onPinchIn,
+    }: Props = $props();
 
     // The month on display. Local to the calendar: nothing outside it cares
     // which month is being looked at.
@@ -108,7 +120,7 @@
 
 <svelte:window onscrollcapture={clearPeek} onkeydown={clearPeek} />
 
-<div class="calendar">
+<div class="calendar" class:touch use:pinch={(direction) => direction === 'in' && onPinchIn?.()}>
     <div class="calendar-header">
         <span class="calendar-title">{monthLabel(monthOf)}</span>
         <button
@@ -216,5 +228,27 @@
         line-height: 22px;
         color: var(--text-muted);
         font-weight: 500;
+    }
+
+    /* Sized for a finger: 40px days, and month arrows to match. */
+    .calendar.touch .calendar-header {
+        height: 44px;
+        margin-bottom: 6px;
+    }
+
+    .calendar.touch .calendar-title {
+        font-size: 16px;
+        font-weight: 650;
+    }
+
+    .calendar.touch .cal-nav-btn {
+        width: 40px;
+        height: 40px;
+    }
+
+    .calendar.touch :global(.cal-day) {
+        height: 40px;
+        font-size: 14px;
+        border-radius: 12px;
     }
 </style>

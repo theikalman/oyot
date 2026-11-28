@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { page } from '$app/state';
     import { documents } from '$lib/stores/app';
     import { indexRevision } from '$lib/stores/derivedIndex';
     import { openDocument, openTag } from '$lib/services/navigation';
@@ -113,7 +114,10 @@
 
     // List, Month or Year. Pinching in on a touch screen, or Ctrl and scroll
     // with a pointer, moves out a step; spreading the fingers moves back in.
-    let view = $state<JournalView>('list');
+    // ?view=year (or month) opens on that view: the tablet's calendar
+    // pinched in on asks for the year.
+    const asked = page.url.searchParams.get('view');
+    let view = $state<JournalView>(asked === 'year' || asked === 'month' ? asked : 'list');
 
     // The month the Month view shows, and the year the Year view and the strip
     // show. They follow the month and year of whatever was last picked.

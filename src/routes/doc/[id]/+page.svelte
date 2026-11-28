@@ -39,6 +39,8 @@
     import { editedAgo } from '$lib/notes/noteIndex';
     import { outlinePanel } from '$lib/editor/outlinePanel.svelte';
     import OutlinePanel from '$lib/editor/OutlinePanel.svelte';
+    import JournalCalendar from '$lib/components/JournalCalendar.svelte';
+    import { goto } from '$app/navigation';
     import { appCommands } from '$lib/switcher/appCommands.svelte';
     import type { DocumentSummary } from '$lib/types';
 
@@ -241,8 +243,15 @@
     }
     let moreButton = $state<HTMLButtonElement | null>(null);
 
-    // The outline beside the page, where the window has room for it.
+    // The outline beside the page, where the window has room for it. On a
+    // tablet, beside a journal, it is the month and the day's sections.
     let outlineShown = $derived(viewport.wide && outlinePanel.shown);
+    let tabletPanel = $derived(viewport.tablet && journalDate !== null);
+
+    function openYear() {
+        // eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved, with a query added
+        void goto(`${resolve('/journals')}?view=year`);
+    }
 
     async function pickDay(title: string) {
         try {
@@ -321,6 +330,19 @@
         aria-disabled={!history.canRedo || undefined}
         onmousedown={(e) => e.preventDefault()}><Icon name="redo" size={22} /></button
     >
+{/snippet}
+
+<!-- A tablet's month beside the journal, sized for a finger. Pinching in
+     on it opens the year on Journals. -->
+{#snippet monthBeside()}
+    <JournalCalendar
+        {journals}
+        currentJournalTitle={activeDocument?.title ?? null}
+        today={new Date()}
+        onPick={pickDay}
+        touch
+        onPinchIn={openYear}
+    />
 {/snippet}
 
 <WorkspaceShell
@@ -467,6 +489,8 @@
             </div>
             {#if outlineShown && activeDocument}
                 <OutlinePanel docId={activeDocument.id} />
+            {:else if tabletPanel && activeDocument}
+                <OutlinePanel docId={activeDocument.id} calendar={monthBeside} />
             {/if}
         </div>
     {:else if view === 'gone'}
