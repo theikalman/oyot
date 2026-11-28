@@ -19,10 +19,12 @@
         sub?: string;
         /** Read out as it changes, for a line that answers a search. */
         live?: boolean;
+        /** At the head of a narrow pane, such as the list beside a tag. */
+        compact?: boolean;
         tools?: Snippet;
     }
 
-    let { title, sub, live = false, tools }: Props = $props();
+    let { title, sub, live = false, compact = false, tools }: Props = $props();
 
     const shell = getContext<WorkspaceShellContext | undefined>(WORKSPACE_SHELL);
 
@@ -37,7 +39,7 @@
     let away = $derived(!viewport.phone && (shell?.sidebarCollapsed ?? false));
 </script>
 
-<header class="pg-head" class:phone={viewport.phone}>
+<header class="pg-head" class:phone={viewport.phone} class:compact>
     {#if away}
         <button
             class="sidebar-toggle"
@@ -113,6 +115,10 @@
 
     .pg-head :global(.sync-status) {
         align-self: center;
+    }
+
+    .pg-head.compact {
+        padding: 28px 24px 14px;
     }
 
     /* On a phone the bar above has the title: this is the line and the
