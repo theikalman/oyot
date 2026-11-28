@@ -18,6 +18,13 @@
     // and left to drift.
     interface Props {
         title?: string | null;
+        /**
+         * Where the page sits, before its title: "Journals / Saturday, 24
+         * October 2026". A link back to that list.
+         */
+        crumb?: { label: string; href: string } | null;
+        /** Controls before the title, such as a journal's day arrows. */
+        lead?: Snippet;
         /** Controls that belong to the title, such as pinning the open note. */
         actions?: Snippet;
         /** Controls for the page as a whole, beside the sync indicator. */
@@ -37,7 +44,16 @@
         children: Snippet;
     }
 
-    let { title = null, actions, tools, phoneBar, headless = false, children }: Props = $props();
+    let {
+        title = null,
+        crumb = null,
+        lead,
+        actions,
+        tools,
+        phoneBar,
+        headless = false,
+        children,
+    }: Props = $props();
 
     // Held here rather than in the sidebar, so the button that shows and
     // hides the sidebar can sit in this header. It used to float over the
@@ -134,7 +150,17 @@
                         {/if}
                         {#if title}
                             <div class="page-heading">
-                                <PageTitle {title} />
+                                {#if lead}
+                                    <div class="title-actions lead">{@render lead()}</div>
+                                {/if}
+                                {#if crumb}
+                                    <span class="crumb">
+                                        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the page passes a resolved path -->
+                                        <a href={crumb.href}>{crumb.label}</a>
+                                        <span class="crumb-sep" aria-hidden="true">/</span>
+                                    </span>
+                                {/if}
+                                <PageTitle {title} quiet={crumb !== null} />
                                 {#if actions}
                                     <div class="title-actions">{@render actions()}</div>
                                 {/if}
@@ -254,6 +280,36 @@
         align-items: flex-start;
         gap: 8px;
         min-width: 0;
+    }
+
+    /* The list a page belongs to, quieter than the page's own title. */
+    .crumb {
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: 32px;
+        font-size: 13.5px;
+        color: var(--text-muted);
+    }
+
+    .crumb a {
+        color: inherit;
+        text-decoration: none;
+    }
+
+    .crumb a:hover {
+        color: var(--text-primary);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+    }
+
+    .crumb-sep {
+        color: var(--border-light);
+    }
+
+    .title-actions.lead {
+        gap: 2px;
     }
 
     .page-heading {

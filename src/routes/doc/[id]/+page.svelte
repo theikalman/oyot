@@ -31,6 +31,14 @@
     import { viewport } from '$lib/utils/viewport.svelte';
     import PhoneSyncDot from '$lib/components/PhoneSyncDot.svelte';
     import WeekStrip from '$lib/components/WeekStrip.svelte';
+    import RenameNoteDialog from '$lib/components/RenameNoteDialog.svelte';
+    import DeleteNoteDialog from '$lib/components/DeleteNoteDialog.svelte';
+    import { resolve } from '$app/paths';
+    import { menu } from '$lib/menu/menu.svelte';
+    import { documentMenu } from '$lib/menu/documentMenu';
+    import { editedAgo } from '$lib/notes/noteIndex';
+    import { outlinePanel } from '$lib/editor/outlinePanel.svelte';
+    import type { DocumentSummary } from '$lib/types';
 
     let activeDocument = $derived($currentDocument);
 
@@ -146,9 +154,10 @@
         summary ? Math.max(summary.todo_count - summary.completed_todo_count, 0) : 0,
     );
 
+    // For the count in the document's head, at every size.
     let tags = $state<TagsByDocument>(NO_TAGS);
     $effect(() => {
-        if (!phoneJournal) return;
+        if (!activeDocument) return;
         void $indexRevision;
         let live = true;
         void loadTagsByDocument().then((loaded) => {
@@ -168,6 +177,35 @@
             ? long.replace(/ \d{4}$/, '')
             : long;
     });
+
+    // "Edited 2 minutes ago", counted on as the minutes pass.
+    let now = $state(new Date());
+    $effect(() => {
+        const timer = setInterval(() => (now = new Date()), 30_000);
+        return () => clearInterval(timer);
+    });
+    let edited = $derived(summary ? editedAgo(summary.updated_at, now) : '');
+
+    // A note's head is in the page at every size but a phone's, whose bar
+    // already names it; a journal's day heads it everywhere.
+    let showHead = $derived(journalDate !== null || !viewport.phone);
+
+    // The header's More: what can be done to the open document.
+    let renaming = $state<DocumentSummary | null>(null);
+    let deleting = $state<DocumentSummary | null>(null);
+    function showMore(button: HTMLElement) {
+        if (!summary) return;
+        menu.toggle(
+            button,
+            documentMenu(summary, {
+                open: false,
+                onRename: (doc) => (renaming = doc),
+                onDelete: (doc) => (deleting = doc),
+            }),
+            summary.title,
+        );
+    }
+    let moreButton = $state<HTMLButtonElement | null>(null);
 
     async function pickDay(title: string) {
         try {
@@ -194,22 +232,37 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-{#snippet journalHead()}
-    <header class="phone-head">
+{#snippet docHead()}
+    <header class="doc-head" class:phone={viewport.phone}>
         <div class="eyebrow">
-            {#if isToday}<span class="badge accent">Today</span>{/if}
-            {#if journalDate}<span>Week {isoWeek(journalDate)}</span>{/if}
+            {#if journalDate}
+                {#if isToday}<span class="badge accent">Today</span>{/if}
+                <span>Week {isoWeek(journalDate)}</span>
+            {:else}
+                <span class="badge">Note</span>
+                {#if activeDocument?.pinned}<span>Pinned</span>{/if}
+            {/if}
         </div>
-        <h1>{dayHeading}</h1>
+        <h1>{journalDate ? dayHeading : activeDocument?.title}</h1>
         <div class="meta">
             {#if openTodos > 0}<span class="badge todo">{openTodos} open</span>{/if}
             {#if tagCount > 0}<span class="badge">{tagCount} {tagCount === 1 ? 'tag' : 'tags'}</span
                 >{/if}
+            {#if !viewport.phone && edited}
+                <span class="edited">{editing ? 'Writing' : edited}</span>
+            {/if}
         </div>
     </header>
 {/snippet}
 
-<WorkspaceShell title={heading}>
+<WorkspaceShell
+    title={heading}
+    crumb={journalDate
+        ? { label: 'Journals', href: resolve('/journals') }
+        : activeDocument?.doc_type === 'note'
+          ? { label: 'Notes', href: resolve('/notes') }
+          : null}
+>
     {#snippet phoneBar()}
         {#if journalDate}
             <button
@@ -247,17 +300,10 @@
             {/if}
         {/if}
     {/snippet}
-    <!-- Reading a note is when deciding to keep it at hand usually happens.
-         Only a note: a journal is reached by its day, and nothing lists a
-         pinned journal. The pin is kept current on the open document by
-         every path that changes it, a peer's included. -->
-    {#snippet actions()}
-        {#if activeDocument?.doc_type === 'note'}
-            <PinToggle docId={activeDocument.id} pinned={activeDocument.pinned} />
-        {:else if journalDate}
-            {#if isToday}
-                <span class="badge accent">Today</span>
-            {/if}
+    <!-- The day arrows, before the breadcrumb: what the day before and
+         day after keys do. -->
+    {#snippet lead()}
+        {#if journalDate}
             <button
                 class="day-step"
                 onclick={() => stepDay(-1)}
@@ -274,7 +320,44 @@
     {/snippet}
     {#snippet tools()}
         {#if view === 'editor'}
+            {#if editing}
+                <span class="saved" class:failed={openEditor.saveState === 'failed'} role="status">
+                    {#if openEditor.saveState === 'saving'}
+                        Saving...
+                    {:else if openEditor.saveState === 'failed'}
+                        Not saved
+                    {:else}
+                        <Icon name="check" size={14} />Saved
+                    {/if}
+                </span>
+            {/if}
             <EditToggle {editing} onToggle={toggleEditing} />
+            <!-- Reading a note is when deciding to keep it at hand usually
+                 happens. Only a note: a journal is reached by its day. The
+                 pin is kept current on the open document by every path that
+                 changes it, a peer's included. -->
+            {#if activeDocument?.doc_type === 'note'}
+                <PinToggle docId={activeDocument.id} pinned={activeDocument.pinned} />
+            {/if}
+            <button
+                class="day-step"
+                bind:this={moreButton}
+                onclick={(e) => showMore(e.currentTarget)}
+                use:tip={{ label: 'More' }}
+                aria-label="More"
+                aria-haspopup="menu"
+                aria-expanded={menu.isOpenAt(moreButton ?? undefined)}><Icon name="more" /></button
+            >
+            {#if viewport.wide}
+                <button
+                    class="day-step"
+                    class:on={outlinePanel.shown}
+                    onclick={() => outlinePanel.toggle()}
+                    use:tip={{ label: outlinePanel.shown ? 'Hide outline' : 'Show outline' }}
+                    aria-label="Outline"
+                    aria-pressed={outlinePanel.shown}><Icon name="panel-right" /></button
+                >
+            {/if}
         {/if}
     {/snippet}
     {#if view === 'editor'}
@@ -300,7 +383,7 @@
                     onPick={pickDay}
                 />
             {/if}
-            <Editor {focusTodo} editable={editing} head={phoneJournal ? journalHead : undefined} />
+            <Editor {focusTodo} editable={editing} head={showHead ? docHead : undefined} />
         </div>
     {:else if view === 'gone'}
         <div class="empty-state">
@@ -312,6 +395,14 @@
         </div>
     {/if}
 </WorkspaceShell>
+
+{#if renaming}
+    <RenameNoteDialog doc={renaming} onClose={() => (renaming = null)} />
+{/if}
+
+{#if deleting}
+    <DeleteNoteDialog doc={deleting} onClose={() => (deleting = null)} />
+{/if}
 
 <style>
     .month-btn {
@@ -368,10 +459,11 @@
         color: var(--error-text);
     }
 
-    /* The journal's day, at the head of the page on a phone. */
-    .phone-head {
+    /* The document's head, at the top of the page: what kind of page it
+       is, its title large, and how it stands. */
+    .doc-head {
         max-width: 680px;
-        margin: 0 auto 18px;
+        margin: 0 auto 26px;
     }
 
     .eyebrow {
@@ -383,21 +475,41 @@
         color: var(--text-muted);
     }
 
-    .phone-head h1 {
-        margin: 8px 0 10px;
-        font-size: 28px;
-        line-height: 34px;
-        font-weight: 680;
+    .doc-head h1 {
+        margin: 8px 0 12px;
+        font-size: 32px;
+        line-height: 40px;
+        font-weight: 650;
         letter-spacing: -0.028em;
+        overflow-wrap: anywhere;
     }
 
     .meta {
         display: flex;
+        align-items: center;
+        flex-wrap: wrap;
         gap: 6px;
     }
 
     .meta:empty {
         display: none;
+    }
+
+    .edited {
+        margin-left: 4px;
+        font-size: 12.5px;
+        color: var(--text-muted);
+    }
+
+    .doc-head.phone {
+        margin-bottom: 18px;
+    }
+
+    .doc-head.phone h1 {
+        margin: 8px 0 10px;
+        font-size: 28px;
+        line-height: 34px;
+        font-weight: 680;
     }
 
     .swipe-area {
@@ -420,8 +532,13 @@
         cursor: pointer;
     }
 
-    .day-step:hover {
+    .day-step:hover,
+    .day-step[aria-expanded='true'] {
         background: var(--bg-hover);
+        color: var(--text-primary);
+    }
+
+    .day-step.on {
         color: var(--text-primary);
     }
 

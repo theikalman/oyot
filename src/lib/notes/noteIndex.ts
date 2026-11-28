@@ -156,6 +156,23 @@ export function editedLabel(ms: number, now: Date): string {
     return day.getFullYear() === now.getFullYear() ? label : `${label}, ${day.getFullYear()}`;
 }
 
+/**
+ * When a document was last edited, as a document's head says it: "Edited
+ * just now", "Edited 2 minutes ago", "Edited 3 hours ago" within today, then
+ * the day the way a row says it ("Edited yesterday", "Edited Oct 11").
+ */
+export function editedAgo(ms: number, now: Date): string {
+    const minutes = Math.floor((now.getTime() - ms) / 60_000);
+    if (minutes < 1) return 'Edited just now';
+    if (minutes < 60) return `Edited ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ago`;
+    const day = editedLabel(ms, now);
+    if (day === 'Today') {
+        const hours = Math.floor(minutes / 60);
+        return `Edited ${hours} ${hours === 1 ? 'hour' : 'hours'} ago`;
+    }
+    return `Edited ${day === 'Yesterday' ? 'yesterday' : day}`;
+}
+
 /** How many todos in a note are still open. */
 export function openTodos(note: DocumentSummary): number {
     return Math.max(note.todo_count - note.completed_todo_count, 0);
