@@ -4,7 +4,7 @@
     import { page } from '$app/state';
     import { documents } from '$lib/stores/app';
     import { indexRevision } from '$lib/stores/derivedIndex';
-    import { openDocument, openDocumentAtTodo } from '$lib/services/navigation';
+    import { openDocument, openDocumentAtTodo, openHome } from '$lib/services/navigation';
     import {
         formatJournalTitle,
         journalDateOf,
@@ -117,8 +117,16 @@
         if (isTextScope(scope) && search.more) {
             return `More than ${count} results, the best first. Another word narrows them down.`;
         }
-        return `${count} ${count === 1 ? 'result' : 'results'}`;
+        const said = `${count} ${count === 1 ? 'result' : 'results'}`;
+        return viewport.phone && isTextScope(scope) ? `${said}, titles first` : said;
     });
+
+    // A phone's Cancel: back to where Search was opened from, or to today's
+    // journal when it was the first page.
+    function cancel() {
+        if (history.length > 1) history.back();
+        else void openHome();
+    }
 
     // How many each choice finds, for the words as they are: the counts
     // beside All, Notes and Journals. All answers for the other two; a
@@ -374,7 +382,49 @@
 
 <svelte:window onkeydown={handleWindowKeydown} />
 
-<WorkspaceShell title="Search">
+<!-- The box: at the top of the page, or on a phone the whole of its bar,
+     with Cancel beside it, as the design's phone Search has it. -->
+{#snippet searchField()}
+    <label class="field lg" class:phone={viewport.phone}>
+        <Icon name="search" size={18} />
+        <input
+            bind:this={box}
+            bind:value={query}
+            type="search"
+            placeholder={info.placeholder}
+            aria-label={info.placeholder}
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            enterkeyhint="search"
+            oninput={restart}
+            onkeydown={handleKeydown}
+            onfocus={() => (boxFocused = true)}
+            onblur={() => (boxFocused = false)}
+        />
+        {#if query}
+            <button
+                class="clear"
+                onclick={() => {
+                    query = '';
+                    restart();
+                    box?.focus();
+                }}
+                aria-label="Clear"><Icon name="x" size={16} /></button
+            >
+        {/if}
+    </label>
+{/snippet}
+
+{#snippet phoneField()}
+    {@render searchField()}
+{/snippet}
+
+{#snippet phoneCancel()}
+    <button class="cancel" onclick={cancel}>Cancel</button>
+{/snippet}
+
+<WorkspaceShell title="Search" phoneLead={phoneField} phoneBar={phoneCancel}>
     {#snippet tools()}
         {#if twoPanes}<span class="hint">Titles first, then everything else</span>{/if}
     {/snippet}
@@ -382,35 +432,7 @@
         <section class="results-pane" aria-label="Results">
             <div class="search-page" bind:this={scroller}>
                 <div class="search-bar" bind:clientHeight={barHeight}>
-                    <label class="field lg">
-                        <Icon name="search" size={18} />
-                        <input
-                            bind:this={box}
-                            bind:value={query}
-                            type="search"
-                            placeholder={info.placeholder}
-                            aria-label={info.placeholder}
-                            autocomplete="off"
-                            autocapitalize="off"
-                            spellcheck="false"
-                            enterkeyhint="search"
-                            oninput={restart}
-                            onkeydown={handleKeydown}
-                            onfocus={() => (boxFocused = true)}
-                            onblur={() => (boxFocused = false)}
-                        />
-                        {#if query}
-                            <button
-                                class="clear"
-                                onclick={() => {
-                                    query = '';
-                                    restart();
-                                    box?.focus();
-                                }}
-                                aria-label="Clear"><Icon name="x" size={16} /></button
-                            >
-                        {/if}
-                    </label>
+                    {#if !viewport.phone}{@render searchField()}{/if}
 
                     <div class="seg scopes" role="group" aria-label="What to search">
                         {#each SCOPES as option (option.id)}
@@ -818,6 +840,94 @@
     @media (max-width: 640px) {
         .search-bar {
             padding-top: 12px;
+        }
+    }
+
+    /* ── A phone ── */
+    .field.phone {
+        flex: 1;
+        min-width: 0;
+        height: 44px;
+        margin-left: 8px;
+    }
+
+    .cancel {
+        flex-shrink: 0;
+        height: 44px;
+        padding: 0 6px 0 10px;
+        border: none;
+        background: none;
+        color: var(--info-text);
+        font-size: 15px;
+        font-weight: 550;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    /* The choices as chips, scrolling sideways. */
+    @media (max-width: 699px) {
+        .scopes {
+            align-self: stretch;
+            gap: 8px;
+            padding: 0;
+            background: none;
+            box-shadow: none;
+        }
+
+        .scopes button {
+            flex: none;
+            height: 34px;
+            padding: 0 14px;
+            border-radius: 999px;
+            background: var(--code-bg);
+            box-shadow: inset 0 0 0 1px var(--border-color);
+            font-size: 14px;
+        }
+
+        .scopes button.on {
+            background: var(--btn-primary-bg);
+            color: var(--on-accent);
+            box-shadow: none;
+        }
+
+        .scopes button.on .n {
+            color: inherit;
+            opacity: 0.75;
+        }
+
+        .search-page {
+            padding: 0 0 120px;
+        }
+
+        .search-bar {
+            padding: 8px 16px 0;
+        }
+
+        .results {
+            gap: 0;
+        }
+
+        .sr {
+            padding: 12px 20px;
+            border-radius: 0;
+        }
+
+        .results > li + li .sr {
+            box-shadow: 0 -1px 0 var(--border-color);
+        }
+
+        .t {
+            font-size: 15.5px;
+            font-weight: 600;
+        }
+
+        .s {
+            font-size: 14px;
+            line-height: 20px;
+        }
+
+        .k {
+            width: 32px;
+            height: 32px;
         }
     }
 </style>
