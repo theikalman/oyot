@@ -23,6 +23,9 @@
     import { groupByMonth, journalEntries, type JournalEntry } from '$lib/journals/journalIndex';
     import { NO_TAGS, type TagsByDocument } from '$lib/tags/documentTags';
     import WorkspaceShell from '$lib/components/WorkspaceShell.svelte';
+    import { viewport } from '$lib/utils/viewport.svelte';
+    import { goto } from '$app/navigation';
+    import { resolve } from '$app/paths';
     import PageHead from '$lib/components/PageHead.svelte';
     import TagPill from '$lib/components/TagPill.svelte';
     import Icon from '$lib/components/Icon.svelte';
@@ -117,7 +120,10 @@
     // ?view=year (or month) opens on that view: the tablet's calendar
     // pinched in on asks for the year.
     const asked = page.url.searchParams.get('view');
-    let view = $state<JournalView>(asked === 'year' || asked === 'month' ? asked : 'list');
+    // A phone opens on the year, as the design's phone Journals does.
+    let view = $state<JournalView>(
+        asked === 'year' || asked === 'month' ? asked : viewport.phone ? 'year' : 'list',
+    );
 
     // The month the Month view shows, and the year the Year view and the strip
     // show. They follow the month and year of whatever was last picked.
@@ -195,6 +201,52 @@
         return first?.title ? `Week of ${first.title}` : '';
     }
 
+    // ── On a phone ──
+    // The views in the order a phone lists them, the year first.
+    const VIEWS: [JournalView, string][] = [
+        ['list', 'List'],
+        ['month', 'Month'],
+        ['year', 'Year'],
+    ];
+    let views = $derived(
+        viewport.phone
+            ? ([
+                  ['year', 'Year'],
+                  ['month', 'Month'],
+                  ['list', 'Days'],
+              ] as [JournalView, string][])
+            : VIEWS,
+    );
+
+    // The month chosen in the year, shown in a card at the foot: a tap
+    // chooses a month, a second tap, or the card, opens it.
+    let chosenMonth = $state(new Date().getMonth());
+    let yearCount = $derived(entries.filter((e) => e.date.getFullYear() === year).length);
+    let chosenStats = $derived.by(() => {
+        const inMonth = entries.filter(
+            (e) => e.date.getFullYear() === year && e.date.getMonth() === chosenMonth,
+        );
+        return {
+            label: new Date(year, chosenMonth, 1).toLocaleDateString(undefined, { month: 'long' }),
+            days: inMonth.length,
+            open: inMonth.filter((e) => e.openTodoCount > 0).length,
+        };
+    });
+
+    let monthLine = $derived(
+        plural(chosenStats.days, 'day with a journal', 'days with a journal') +
+            (chosenStats.open > 0 ? ` · ${chosenStats.open} with open todos` : ''),
+    );
+
+    function pickMonth(month: number) {
+        if (viewport.phone && chosenMonth !== month) chosenMonth = month;
+        else openMonth(month);
+    }
+
+    function plural(n: number, one: string, many: string) {
+        return `${n} ${n === 1 ? one : many}`;
+    }
+
     let journalsSummary = $derived(
         `${entries.length} ${entries.length === 1 ? 'day with a journal' : 'days with a journal'}` +
             (written < entries.length ? ` · ${written} written in` : ''),
@@ -225,8 +277,23 @@
     {/if}
 {/snippet}
 
-<WorkspaceShell title="Journals" headless>
-    <PageHead title="Journals" sub={journalsSummary}>
+<!-- A phone's bar: back to today, the page's name, and Search. -->
+{#snippet backToToday()}
+    <button class="m-btn" onclick={goToToday} aria-label="Back to today">
+        <Icon name="chevron-left" size={24} />
+    </button>
+{/snippet}
+
+{#snippet phoneBar()}
+    <span class="phone-name">Journals</span>
+    <button class="m-btn" onclick={() => goto(resolve('/search'))} aria-label="Search journals">
+        <Icon name="search" size={22} />
+    </button>
+{/snippet}
+
+<WorkspaceShell title="Journals" headless phoneLead={backToToday} {phoneBar}>
+    <!-- On a phone the year says its own count. -->
+    <PageHead title="Journals" sub={viewport.phone && view === 'year' ? '' : journalsSummary}>
         {#snippet tools()}
             {#if view === 'list' && written < entries.length}
                 <label class="hide-empty">
@@ -242,16 +309,18 @@
                 </label>
             {/if}
             <div class="seg" role="tablist" aria-label="View">
-                {#each [['list', 'List'], ['month', 'Month'], ['year', 'Year']] as [id, label] (id)}
+                {#each views as [id, label] (id)}
                     <button
                         role="tab"
                         aria-selected={view === id}
                         class:on={view === id}
-                        onclick={() => (view = id as JournalView)}>{label}</button
+                        onclick={() => (view = id)}>{label}</button
                     >
                 {/each}
             </div>
-            <button class="btn" onclick={goToToday}>Today</button>
+            {#if !viewport.phone}
+                <button class="btn" onclick={goToToday}>Today</button>
+            {/if}
         {/snippet}
     </PageHead>
     <div class="journals page-body" use:pinch={(d) => zoom(d === 'in')} onwheel={handleWheel}>
@@ -403,6 +472,11 @@
             <section class="year-view" aria-label={String(year)}>
                 <div class="view-head">
                     <h2>{year}</h2>
+                    {#if viewport.phone}
+                        <span class="year-count"
+                            >{plural(yearCount, 'day with a journal', 'days with a journal')}</span
+                        >
+                    {/if}
                     <button class="step" onclick={() => stepYear(-1)} aria-label="Previous year">
                         <Icon name="chevron-left" />
                     </button>
@@ -415,8 +489,11 @@
                         <button
                             class="mini"
                             class:current={m.current}
-                            onclick={() => openMonth(m.month)}
-                            aria-label="Open {m.label}"
+                            class:chosen={viewport.phone && m.month === chosenMonth}
+                            onclick={() => pickMonth(m.month)}
+                            aria-label={viewport.phone && m.month !== chosenMonth
+                                ? `Choose ${m.label}`
+                                : `Open ${m.label}`}
                         >
                             <span class="mini-name">{m.label}</span>
                             <span class="mini-grid">
@@ -437,6 +514,15 @@
                         >Spread two fingers</span
                     > to zoom in. Pick a month to open it.
                 </p>
+                {#if viewport.phone}
+                    <button class="month-card" onclick={() => openMonth(chosenMonth)}>
+                        <span class="grow">
+                            <span class="lbl">{chosenStats.label}</span>
+                            <span class="desc">{monthLine}</span>
+                        </span>
+                        <Icon name="chevron-right" />
+                    </button>
+                {/if}
             </section>
         {/if}
     </div>
@@ -973,5 +1059,47 @@
             width: 7px;
             height: 7px;
         }
+    }
+
+    /* ── A phone ── */
+    .phone-name {
+        flex: 1;
+        text-align: center;
+        font-size: 16px;
+        font-weight: 600;
+    }
+
+    .year-count {
+        font-size: 13px;
+        color: var(--text-muted);
+    }
+
+    .mini.chosen {
+        background: var(--accent-bg);
+        box-shadow: inset 0 0 0 1px var(--accent-color);
+    }
+
+    .month-card {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        margin-top: 16px;
+        padding: 12px 16px;
+        border: none;
+        border-radius: var(--radius-lg);
+        background: var(--bg-raised);
+        box-shadow: var(--shadow-pop);
+        color: var(--text-primary);
+        text-align: left;
+    }
+
+    .month-card .grow {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .month-card :global(.icon) {
+        color: var(--text-muted);
     }
 </style>
