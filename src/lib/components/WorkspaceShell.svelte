@@ -1,6 +1,7 @@
 <script lang="ts">
     import { setContext, tick, type Snippet } from 'svelte';
     import { WORKSPACE_SHELL, type WorkspaceShellContext } from './workspaceShell';
+    import { appCommands } from '$lib/switcher/appCommands.svelte';
     import { isLoading } from '$lib/stores/app';
     import { customShortcuts } from '$lib/keyboard/customShortcuts.svelte';
     import Sidebar, { startsCollapsed } from './Sidebar.svelte';
@@ -92,6 +93,17 @@
 
     // On a phone the toggle is a menu button that opens the drawer.
     let small = $derived(viewport.phone);
+
+    // The quick switcher's > Show or hide the sidebar.
+    $effect(() =>
+        appCommands.register({
+            id: 'sidebar',
+            label: 'Show or hide the sidebar',
+            icon: 'panel-left',
+            shortcut: 'sidebar',
+            run: () => (sidebarCollapsed = !sidebarCollapsed),
+        }),
+    );
 
     // What a PageHead needs from here: whether the sidebar is away, to put
     // the button that brings it back, and how sync stands, at its ends.

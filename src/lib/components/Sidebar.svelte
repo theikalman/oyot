@@ -51,6 +51,7 @@
     import { canSignal, connectedPeers, aggregateSyncPhase, pairedDevices } from '../stores/sync';
     import { SYNC_TONE_COLORS, syncBadge } from '../sync/syncBadge';
     import { switcher } from '../switcher/switcher.svelte';
+    import { appCommands } from '../switcher/appCommands.svelte';
     import Icon from './Icon.svelte';
     import { tip } from '../tooltip/tip';
     import JournalCalendar from './JournalCalendar.svelte';
@@ -80,6 +81,24 @@
     }
 
     let showModal = $state(false);
+    // Started from the pinned list, a note starts pinned: what is added to a
+    // list lands in it. From the pen at the top, or the quick switcher, not.
+    let newNotePinned = $state(false);
+
+    function startNote(pinned: boolean) {
+        newNotePinned = pinned;
+        showModal = true;
+    }
+
+    // The quick switcher's > New note.
+    $effect(() =>
+        appCommands.register({
+            id: 'newNote',
+            label: 'New note',
+            icon: 'compose',
+            run: () => startNote(false),
+        }),
+    );
     let small = $state(isSmallScreen());
 
     // Follow the viewport rather than sampling it once at startup. Rotating a
@@ -313,7 +332,7 @@
             {:else}
                 <button
                     class="icon-btn"
-                    onclick={() => (showModal = true)}
+                    onclick={() => startNote(false)}
                     use:tip={{ label: 'New note' }}
                     aria-label="New note"
                 >
@@ -428,8 +447,8 @@
                     Pinned
                     <button
                         class="icon-btn small"
-                        onclick={() => (showModal = true)}
-                        use:tip={{ label: 'New note' }}
+                        onclick={() => startNote(true)}
+                        use:tip={{ label: 'New pinned note' }}
                         aria-label="New pinned note"><Icon name="plus" size={16} /></button
                     >
                 </h3>
@@ -519,10 +538,8 @@
 {/if}
 
 {#if showModal}
-    <!-- Started from the pinned list, so it starts pinned: what is added
-         to a list lands in it. The dialog shows the choice, and it can be
-         unticked. -->
-    <NewNoteDialog pinned onClose={() => (showModal = false)} />
+    <!-- The dialog shows whether it starts pinned, and it can be changed. -->
+    <NewNoteDialog pinned={newNotePinned} onClose={() => (showModal = false)} />
 {/if}
 
 {#if renameDoc}

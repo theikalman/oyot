@@ -39,6 +39,7 @@
     import { editedAgo } from '$lib/notes/noteIndex';
     import { outlinePanel } from '$lib/editor/outlinePanel.svelte';
     import OutlinePanel from '$lib/editor/OutlinePanel.svelte';
+    import { appCommands } from '$lib/switcher/appCommands.svelte';
     import type { DocumentSummary } from '$lib/types';
 
     let activeDocument = $derived($currentDocument);
@@ -255,6 +256,18 @@
     function toggleEditing() {
         editingId = editing ? null : (activeDocument?.id ?? null);
     }
+
+    // The quick switcher's > for the open document.
+    $effect(() => {
+        if (view !== 'editor') return;
+        return appCommands.register({
+            id: 'edit',
+            label: editing ? 'Stop editing and read' : 'Edit this page',
+            icon: editing ? 'read' : 'edit',
+            shortcut: 'edit',
+            run: toggleEditing,
+        });
+    });
 
     // The Edit button's shortcut, taken wherever focus is on the page, so it
     // works from the document while editing and from nowhere in particular
