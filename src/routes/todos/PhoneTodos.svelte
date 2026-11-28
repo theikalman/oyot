@@ -1,9 +1,7 @@
 <script lang="ts">
     import { openDocumentAtTodo } from '$lib/services/navigation';
-    import { documentRepository } from '$lib/sync/client';
-    import { toggleTodoInDoc } from '$lib/mcp/todos';
-    import { toasts } from '$lib/services/toast';
-    import { indexRevision } from '$lib/stores/derivedIndex';
+    import { tagChips as chipsOf, tagsIn } from '$lib/todos/filters';
+    import type { Ticker } from '$lib/todos/ticker.svelte';
     import { formatJournalTitle, journalTitleFor, longJournalTitle } from '$lib/calendar/calendar';
     import type { TodoGroup, TodoHit, TodoSections } from '$lib/todos/grouping';
     import { todoSegments } from '$lib/todos/todoText';
@@ -22,49 +20,41 @@
         openCount: number;
         totalCount: number;
         today: Date;
+        /** Ticks todos where they are; shared with the page. */
+        ticker: Ticker;
+        /** The tag the list is narrowed to, kept by the page in its URL. */
+        tag: string | null;
+        onTag: (tag: string | null) => void;
     }
 
-    let { found, hideCompleted, searching, openCount, totalCount, today }: Props = $props();
+    let {
+        found,
+        hideCompleted,
+        searching,
+        openCount,
+        totalCount,
+        today,
+        ticker,
+        tag,
+        onTag,
+    }: Props = $props();
 
-    // Ticks made here, shown at once rather than after the index catches up,
-    // which it does on the next revision.
-    let ticked = $state<Record<string, boolean>>({});
-    $effect(() => {
-        void $indexRevision;
-        ticked = {};
-    });
-
-    const key = (todo: TodoHit) => `${todo.document_id}:${todo.ordinal}`;
-    const isChecked = (todo: TodoHit) => ticked[key(todo)] ?? todo.checked;
-
-    function tagsIn(todo: TodoHit, group: TodoGroup): string[] {
-        return todoSegments(todo.text, group.tags).flatMap((s) =>
-            s.kind === 'tag' ? [s.name] : [],
-        );
-    }
+    const isChecked = (todo: TodoHit) => ticker.isChecked(todo);
+    const tick = (todo: TodoHit, checked: boolean) => ticker.tick(todo, checked);
 
     // The tags the open todos carry, most used first, to narrow the list by.
-    let tagChips = $derived.by(() => {
-        const counts: Record<string, number> = {};
-        for (const group of [...found.journals, ...found.notes]) {
-            for (const todo of group.todos) {
-                if (todo.checked) continue;
-                for (const tag of new Set(tagsIn(todo, group)))
-                    counts[tag] = (counts[tag] ?? 0) + 1;
-            }
-        }
-        return Object.entries(counts)
-            .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    let tagChips = $derived(
+        chipsOf(found)
             .slice(0, 12)
-            .map(([tag]) => tag);
-    });
+            .map((chip) => chip.name),
+    );
 
-    let tag = $state<string | null>(null);
-
+    // A todo ticked here stays in its place until the list changes.
     function visible(group: TodoGroup): TodoHit[] {
         return group.todos.filter(
             (todo) =>
-                !(hideCompleted && todo.checked) && (!tag || tagsIn(todo, group).includes(tag)),
+                !(hideCompleted && todo.checked && !ticker.stays(todo)) &&
+                (!tag || tagsIn(todo, group).includes(tag)),
         );
     }
 
@@ -88,23 +78,6 @@
             : { lead: null, rest: long };
     }
 
-    async function tick(todo: TodoHit, checked: boolean) {
-        ticked[key(todo)] = checked;
-        try {
-            const outcome = await documentRepository.editDocument(todo.document_id, (ydoc) =>
-                toggleTodoInDoc(ydoc, todo.ordinal, todo.text, checked),
-            );
-            if (outcome === 'moved') {
-                delete ticked[key(todo)];
-                toasts.error('That todo has changed since. Open it to tick it there.');
-            }
-        } catch (error) {
-            console.error('[todos] could not tick a todo:', error);
-            delete ticked[key(todo)];
-            toasts.error('Could not tick that todo');
-        }
-    }
-
     function open(todo: TodoHit) {
         void openDocumentAtTodo(todo.document_id, todo.ordinal);
     }
@@ -123,14 +96,14 @@
 
 {#if tagChips.length > 0}
     <div class="chips" role="group" aria-label="Filter by tag">
-        <button class="chip" class:on={tag === null} onclick={() => (tag = null)}>All</button>
+        <button class="chip" class:on={tag === null} onclick={() => onTag(null)}>All</button>
         {#each tagChips as name (name)}
             <button
                 class="chip"
                 class:on={tag === name}
                 style={tagHueStyle(name)}
                 aria-pressed={tag === name}
-                onclick={() => (tag = tag === name ? null : name)}><b>#</b>{name}</button
+                onclick={() => onTag(tag === name ? null : name)}><b>#</b>{name}</button
             >
         {/each}
     </div>
