@@ -30,6 +30,8 @@ export interface SuggestionPopupOptions<T> {
      * attempt at an emoji at all.
      */
     hideWhenEmpty?: boolean;
+    /** The keys that work in it, at its foot: the / menu's. */
+    footer?: boolean;
 }
 
 type Render<T> = NonNullable<SuggestionOptions<T>['render']>;
@@ -99,7 +101,12 @@ export function suggestionPopup<T>(options: SuggestionPopupOptions<T>): Render<T
 
                 view = mount(SlashSuggestionPopup, {
                     target: popup,
-                    props: { items, selectedIndex, onCommand: run },
+                    props: {
+                        items,
+                        selectedIndex,
+                        onCommand: run,
+                        footer: options.footer ?? false,
+                    },
                 });
             },
 

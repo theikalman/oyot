@@ -30,7 +30,11 @@ let picker: PickerPopup | null = null;
 export function registerTagCommand(): void {
     const command: SlashCommand = {
         id: 'tag',
-        label: 'Insert Tag',
+        label: 'Tag',
+        group: 'insert',
+        order: 4,
+        hint: () => '#',
+        aliases: ['insert tag'],
         icon: TAG_ICON,
         onSelect: (props: CommandSelectProps) => {
             const editor = props.editor as Editor;

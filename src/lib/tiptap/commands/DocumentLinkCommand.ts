@@ -24,7 +24,10 @@ let visible: DocumentSuggestionItem[] = [];
 export function registerDocumentLinkCommand(): void {
     const command: SlashCommand = {
         id: 'document',
-        label: 'Link Document',
+        label: 'Link to a note',
+        group: 'insert',
+        order: 3,
+        aliases: ['link document', 'document', 'note', '[['],
         icon: DOCUMENT_ICON,
         onSelect: (props: CommandSelectProps) => {
             const editor = props.editor as Editor;

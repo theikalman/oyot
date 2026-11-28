@@ -7,12 +7,25 @@
         glyph?: string;
         /** A second, quieter line: what the row is, beyond its name. */
         subtitle?: string;
+        /**
+         * The heading of the group the row is in. A row whose group differs
+         * from the row above starts the group under its heading.
+         */
+        group?: string;
+        /** Quieter words on the right: what it inserts, or what typing does the same. */
+        hint?: string;
+        /** The hint is words, such as a date, rather than something to type. */
+        hintIsWords?: boolean;
     }
 </script>
 
 <script lang="ts">
     import type { Writable } from 'svelte/store';
 
+    // The list the / menu, the emoji list and the tag and link pickers share:
+    // the design's insert menu, on the raised surface, with group headings,
+    // hints on the right and, for the / menu, the keys at its foot.
+    //
     // Both are stores rather than plain props, so the extension can mount this
     // once and update it, instead of mounting a replacement on every keystroke.
     interface Props {
@@ -25,29 +38,42 @@
          * else (nothing to list yet, type to make one) says so instead.
          */
         emptyLabel?: string;
+        /** The keys that work in it, at its foot. */
+        footer?: boolean;
     }
 
-    let { items, selectedIndex, onCommand, emptyLabel = 'No results' }: Props = $props();
+    let {
+        items,
+        selectedIndex,
+        onCommand,
+        emptyLabel = 'No results',
+        footer = false,
+    }: Props = $props();
 
     let listElement: HTMLUListElement | undefined = $state();
 
     $effect(() => {
         if (listElement && $selectedIndex >= 0) {
-            const selectedItem = listElement.children[$selectedIndex] as HTMLElement;
-            selectedItem?.scrollIntoView({ block: 'nearest' });
+            listElement
+                .querySelector(`[data-index="${$selectedIndex}"]`)
+                ?.scrollIntoView({ block: 'nearest' });
         }
     });
 </script>
 
-<div class="suggestion-popup">
+<div class="suggestion-popup" class:with-footer={footer}>
     {#if $items.length === 0}
         <div class="suggestion-empty">{emptyLabel}</div>
     {:else}
-        <ul class="suggestion-list" bind:this={listElement}>
+        <ul class="suggestion-list" role="listbox" bind:this={listElement}>
             {#each $items as item, index (item.id)}
+                {#if item.group && item.group !== $items[index - 1]?.group}
+                    <li class="group" role="presentation">{item.group}</li>
+                {/if}
                 <li
                     class="suggestion-item"
                     class:selected={index === $selectedIndex}
+                    data-index={index}
                     role="option"
                     aria-selected={index === $selectedIndex}
                     onmouseenter={() => selectedIndex.set(index)}
@@ -74,9 +100,21 @@
                             <span class="item-subtitle">{item.subtitle}</span>
                         {/if}
                     </span>
+                    {#if item.hint}
+                        <!-- What is typed, such as ## or ```, in the keys' type;
+                             words, such as a date, in the menu's own. -->
+                        <span class="item-hint" class:typed={!item.hintIsWords}>{item.hint}</span>
+                    {/if}
                 </li>
             {/each}
         </ul>
+        {#if footer}
+            <div class="foot" aria-hidden="true">
+                <span><span class="kbd">↑</span> <span class="kbd">↓</span> choose</span>
+                <span><span class="kbd">Enter</span> insert</span>
+                <span><span class="kbd">Esc</span> close</span>
+            </div>
+        {/if}
     {/if}
 </div>
 
@@ -86,36 +124,48 @@
        it. The host also says how tall and how wide it can be (see
        popupPlacement.ts). */
     .suggestion-popup {
-        background: var(--bg-primary);
-        border: 1px solid var(--border-color);
-        border-radius: 8px;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-        min-width: min(280px, var(--popup-max-width, 280px));
+        display: flex;
+        flex-direction: column;
+        min-width: min(304px, var(--popup-max-width, 304px));
         max-width: var(--popup-max-width, 400px);
-        max-height: var(--popup-max-height, 320px);
-        overflow-y: auto;
-        font-family:
-            -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif, var(--font-emoji);
+        max-height: var(--popup-max-height, 360px);
+        padding: 6px;
+        background: var(--bg-raised);
+        border-radius: 14px;
+        box-shadow: var(--shadow-pop);
+        font-family: var(--font-sans);
     }
 
     .suggestion-list {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
         list-style: none;
         margin: 0;
-        padding: 4px 0;
+        padding: 0;
+    }
+
+    .group {
+        padding: 8px 10px 4px;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--text-muted);
+    }
+
+    .group:not(:first-child) {
+        margin-top: 6px;
+        border-top: 1px solid var(--border-color);
+        padding-top: 10px;
     }
 
     .suggestion-item {
         display: flex;
         align-items: center;
-        gap: 12px;
-        padding: 10px 16px;
+        gap: 10px;
+        min-height: 34px;
+        padding: 4px 10px;
+        border-radius: var(--radius-md);
         cursor: pointer;
-        transition: background-color 0.1s;
-    }
-
-    .suggestion-item:hover,
-    .suggestion-item.selected {
-        background-color: var(--bg-hover);
     }
 
     .suggestion-item.selected {
@@ -126,31 +176,36 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        width: 20px;
-        height: 20px;
+        width: 18px;
+        height: 18px;
         flex-shrink: 0;
+        color: var(--text-secondary);
+    }
+
+    .suggestion-item.selected .item-icon {
+        color: var(--info-text);
     }
 
     .item-glyph {
-        font-size: 20px;
+        font-size: 18px;
         line-height: 1;
     }
 
     .item-icon :global(svg) {
-        width: 20px;
-        height: 20px;
+        width: 18px;
+        height: 18px;
     }
 
     .item-content {
+        flex: 1;
         display: flex;
         flex-direction: column;
-        gap: 2px;
+        gap: 1px;
         min-width: 0;
     }
 
     .item-title {
-        font-size: 14px;
-        font-weight: 500;
+        font-size: 13.5px;
         color: var(--text-primary);
         white-space: nowrap;
         overflow: hidden;
@@ -165,10 +220,50 @@
         text-overflow: ellipsis;
     }
 
+    .item-hint {
+        flex-shrink: 0;
+        padding-left: 12px;
+        font-size: 12px;
+        color: var(--text-muted);
+    }
+
+    .item-hint.typed {
+        font-family: var(--font-mono);
+    }
+
+    .foot {
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        margin-top: 4px;
+        padding: 8px 10px 4px;
+        border-top: 1px solid var(--border-color);
+        font-size: 12px;
+        color: var(--text-muted);
+    }
+
     .suggestion-empty {
         padding: 16px;
         text-align: center;
         color: var(--text-secondary);
         font-size: 14px;
+    }
+
+    /* Sized for a finger, and no keys to name at the foot. */
+    @media (pointer: coarse) {
+        .suggestion-item {
+            min-height: 44px;
+            gap: 12px;
+            font-size: 15px;
+        }
+
+        .item-title {
+            font-size: 15px;
+        }
+
+        .foot {
+            display: none;
+        }
     }
 </style>

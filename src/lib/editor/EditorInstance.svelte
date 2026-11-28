@@ -21,6 +21,7 @@
         registerImageCommand,
         registerEmailCommand,
         registerEmojiCommand,
+        registerBlockCommands,
     } from '$lib/tiptap';
     import { createCollaborationExtension } from './yjs';
     import { CONTENT_FIELD } from './contentField';
@@ -240,6 +241,7 @@
         registerImageCommand();
         registerEmailCommand();
         registerEmojiCommand();
+        registerBlockCommands();
 
         // The only thing that schedules a save. Tiptap's `onUpdate` used to do
         // it as well, which meant a peer's edit landing in this document

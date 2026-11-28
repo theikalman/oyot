@@ -58,26 +58,43 @@ export interface InsertCommand {
 
 /** The insert menu's entries, in the order it lists them. */
 export const INSERT_COMMANDS: readonly InsertCommand[] = [
+    { id: 'todo', label: 'Todo', does: 'A task, with a box to tick.' },
+    { id: 'date', label: 'Date', does: "Today's date, written out in full." },
     {
         id: 'document',
-        label: 'Link Document',
+        label: 'Link to a note',
         does: 'A link to another note or journal. Pick it from a list, which narrows as you type.',
     },
-    { id: 'date', label: 'Insert Date', does: "Today's date, written out in full." },
-    { id: 'todo', label: 'Insert Todo', does: 'A task, with a box to tick.' },
     {
         id: 'tag',
-        label: 'Insert Tag',
+        label: 'Tag',
         does: 'A tag. Pick one you have used before, or type a new name.',
     },
     {
         id: 'image',
-        label: 'Insert Image',
+        label: 'Image',
         does: 'An image from a file. Pasting one in, or dragging one in, works too.',
     },
     {
         id: 'emoji',
-        label: 'Insert Emoji',
+        label: 'Emoji',
         does: 'An emoji, found by name. A colon and a few letters, like :tada, works too.',
     },
+    {
+        id: 'heading',
+        label: 'Heading',
+        does: 'Makes the line a heading. ## at its start does too.',
+    },
+    { id: 'quote', label: 'Quote', does: 'Makes the line a quote. > at its start does too.' },
+    {
+        id: 'code',
+        label: 'Code block',
+        does: 'A block of code, its words as typed. ``` at the start of a line does too.',
+    },
+    {
+        id: 'mermaid',
+        label: 'Mermaid diagram',
+        does: 'A code block in Mermaid, drawn as its diagram while you read.',
+    },
+    { id: 'table', label: 'Table', does: 'A table of three rows and three columns.' },
 ];

@@ -9,6 +9,7 @@ export { registerDateCommand } from './commands/DateCommand';
 export { registerTodoCommand } from './commands/TodoCommand';
 export { registerTagCommand } from './commands/TagCommand';
 export { registerEmojiCommand } from './commands/EmojiCommand';
+export { registerBlockCommands } from './commands/BlockCommands';
 export {
     normalizeTagName,
     tagPickerItems,

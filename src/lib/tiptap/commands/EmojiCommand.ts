@@ -31,7 +31,11 @@ export function emojiPopupItem(emoji: Emoji): PopupItem {
 export function registerEmojiCommand(): void {
     const command: SlashCommand = {
         id: 'emoji',
-        label: 'Insert Emoji',
+        label: 'Emoji',
+        group: 'insert',
+        order: 7,
+        hint: () => ':',
+        aliases: ['insert emoji'],
         icon: EMOJI_ICON,
         onSelect: (props: CommandSelectProps) => {
             const editor = props.editor as Editor;

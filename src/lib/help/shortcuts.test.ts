@@ -7,6 +7,7 @@ import {
     registerImageCommand,
     registerTagCommand,
     registerTodoCommand,
+    registerBlockCommands,
 } from '$lib/tiptap';
 import { INSERT_COMMANDS } from './shortcuts';
 
@@ -29,6 +30,7 @@ describe('the insert menu the help page describes', () => {
         registerTagCommand();
         registerImageCommand();
         registerEmojiCommand();
+        registerBlockCommands();
 
         const registered = commandRegistry
             .getAllCommands()
@@ -38,5 +40,10 @@ describe('the insert menu the help page describes', () => {
             a.id.localeCompare(b.id),
         );
         expect(described).toEqual(registered);
+    });
+
+    it('lists them in the order the menu does', () => {
+        const menu = commandRegistry.filterCommands('').map((c) => c.id);
+        expect(INSERT_COMMANDS.map((c) => c.id)).toEqual(menu.filter((id) => id !== 'email'));
     });
 });

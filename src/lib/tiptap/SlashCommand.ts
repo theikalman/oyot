@@ -5,6 +5,8 @@ import { commandRegistry, type CommandSuggestion } from './CommandRegistry';
 import { pickerPlugin } from './pickerPopup';
 import { pickerQueryKey } from './pickerQuery';
 import { suggestionPopup } from './suggestionPopup';
+import { GROUP_LABELS } from './CommandRegistry';
+import { isPhone } from '$lib/utils/viewport.svelte';
 
 export const SlashCommand = Extension.create({
     name: 'slashCommand',
@@ -32,7 +34,8 @@ export const SlashCommand = Extension.create({
                 // tag's name is part of the name, not a second menu over the
                 // picker's list.
                 allow: ({ state }) => !pickerQueryKey.getState(state),
-                items: ({ query }: { query: string }) => commandRegistry.filterCommands(query),
+                items: ({ query }: { query: string }) =>
+                    commandRegistry.filterCommands(query, { phone: isPhone() }),
                 command: ({
                     editor,
                     range,
@@ -46,7 +49,15 @@ export const SlashCommand = Extension.create({
                 },
                 render: suggestionPopup<CommandSuggestion>({
                     className: 'slash-command-popup',
-                    toItem: (item) => ({ id: item.id, title: item.title, icon: item.icon }),
+                    footer: true,
+                    toItem: (item) => ({
+                        id: item.id,
+                        title: item.title,
+                        icon: item.icon,
+                        group: GROUP_LABELS[item.group],
+                        hint: item.hint,
+                        hintIsWords: item.hintIsWords,
+                    }),
                     choose: (item, { editor, range }) => {
                         commandRegistry.getCommand(item.id)?.onSelect({ editor, range, props: {} });
                     },
