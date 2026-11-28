@@ -95,7 +95,17 @@ These were checked and need no work beyond the shared parts in Phase 0:
     zooming images, and the edge swipe going back inside a note, are left
     out of Gestures until the app does them. The basics are eight cards,
     as the page had eight points.
-- Next: Phase 5, tablet (G13 to G15).
+- Phase 5: done on `feat/redesign-foundations` (2026-11-29). Differences from
+  the plan below:
+  - G13: the rail's logo is the button that opens the full sidebar, so the
+    swipe has a visible twin. Header buttons keep their size, with the
+    larger tap areas touch screens already had.
+  - G14: the panel is left out below 1000px, where the page would be too
+    narrow beside it; Journals takes `?view=year` (and `month`) for the
+    pinch.
+  - G15: done as ADR 0047 records it; the list's filter is not carried
+    between `/notes` and a note.
+- Next: Phase 6, the rest of the phone (G17 to G21).
 
 ## The gaps at a glance
 
