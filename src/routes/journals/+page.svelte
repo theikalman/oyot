@@ -432,68 +432,6 @@
         margin-right: 4px;
     }
 
-    .switch {
-        position: relative;
-        width: 36px;
-        height: 22px;
-        flex-shrink: 0;
-        padding: 0;
-        border: none;
-        border-radius: 999px;
-        background: var(--control-line);
-        cursor: pointer;
-    }
-
-    .switch::after {
-        content: '';
-        position: absolute;
-        top: 3px;
-        left: 3px;
-        width: 16px;
-        height: 16px;
-        border-radius: 50%;
-        background: #fff;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-        transition: left 0.15s;
-    }
-
-    .switch.on {
-        background: var(--btn-primary-bg);
-    }
-
-    .switch.on::after {
-        left: 17px;
-    }
-
-    .seg {
-        display: inline-flex;
-        gap: 2px;
-        padding: 2px;
-        border-radius: 10px;
-        background: var(--code-bg);
-        box-shadow: inset 0 0 0 1px var(--border-color);
-    }
-
-    .seg button {
-        height: 28px;
-        padding: 0 12px;
-        border: none;
-        border-radius: var(--radius-md);
-        background: none;
-        color: var(--text-secondary);
-        font-size: 13px;
-        font-weight: 550;
-        cursor: pointer;
-    }
-
-    .seg button.on {
-        background: var(--bg-raised);
-        color: var(--text-primary);
-        box-shadow:
-            0 0 0 1px var(--border-color),
-            0 1px 2px rgba(0, 0, 0, 0.07);
-    }
-
     /* ── The year strip ── */
     .strip-card {
         margin-bottom: 6px;
