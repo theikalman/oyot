@@ -11,7 +11,6 @@
         monthLabel,
     } from '$lib/calendar/calendar';
     import { dayLabel, dayMarks, type DayMark } from '$lib/calendar/dayMarks';
-    import { customShortcuts } from '$lib/keyboard/customShortcuts.svelte';
     import CalendarDay from './CalendarDay.svelte';
     import DayPeek from './DayPeek.svelte';
     import Icon from './Icon.svelte';
@@ -49,16 +48,6 @@
         if (day === null) return;
         onPick(journalTitleForDay(monthOf, day));
     }
-
-    function goToToday(): void {
-        monthOf = new Date(today);
-        onPick(journalTitleForDay(today, today.getDate()));
-    }
-
-    // Today's keys, which open its journal from anywhere, named the way the
-    // Edit button names its own.
-    let todayKeys = $derived(customShortcuts.labelFor('today'));
-    let todayHint = $derived(`Today's journal${todayKeys ? ` (${todayKeys})` : ''}`);
 
     function isSelected(day: number | null): boolean {
         if (day === null || !currentJournalTitle) return false;
@@ -122,7 +111,6 @@
 <div class="calendar">
     <div class="calendar-header">
         <span class="calendar-title">{monthLabel(monthOf)}</span>
-        <button class="today-btn" onclick={goToToday} title={todayHint}>Today</button>
         <button
             class="cal-nav-btn"
             onclick={() => (monthOf = addMonths(monthOf, -1))}
@@ -195,23 +183,6 @@
         flex: 1;
         font-size: 13px;
         font-weight: 600;
-        color: var(--text-primary);
-    }
-
-    .today-btn {
-        background: none;
-        border: none;
-        cursor: pointer;
-        height: 24px;
-        padding: 0 8px;
-        color: var(--text-secondary);
-        border-radius: var(--radius-sm);
-        font-size: 12px;
-        font-weight: 500;
-    }
-
-    .today-btn:hover {
-        background: var(--bg-hover);
         color: var(--text-primary);
     }
 
