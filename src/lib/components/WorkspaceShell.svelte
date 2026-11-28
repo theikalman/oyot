@@ -7,6 +7,7 @@
     import PageTitle from './PageTitle.svelte';
     import SyncStatus from './SyncStatus.svelte';
     import Icon from './Icon.svelte';
+    import { tip } from '$lib/tooltip/tip';
     import MobileTabBar from './MobileTabBar.svelte';
     import { swipe } from '$lib/gestures/swipe';
 
@@ -51,12 +52,6 @@
         sidebarCollapsed = !sidebarCollapsed;
         if (sidebarCollapsed && focusInside) sidebarToggle?.focus();
     }
-
-    // Named with its keys in the tooltip, the way the Edit button is.
-    let toggleKeys = $derived(customShortcuts.labelFor('sidebar'));
-    let toggleHint = $derived(
-        `${sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'}${toggleKeys ? ` (${toggleKeys})` : ''}`,
-    );
 
     // How tall this header is. On a small screen the sidebar opens over the
     // page, and it opens below this, so the button that closes it is still
@@ -111,7 +106,7 @@
                                 class="sidebar-toggle"
                                 bind:this={sidebarToggle}
                                 onclick={() => (sidebarCollapsed = false)}
-                                title={toggleHint}
+                                use:tip={{ label: 'Show sidebar', shortcut: 'sidebar' }}
                                 aria-label="Sidebar"
                                 aria-expanded={false}
                                 aria-controls="sidebar"

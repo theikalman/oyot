@@ -52,6 +52,7 @@
     import { SYNC_TONE_COLORS, syncBadge } from '../sync/syncBadge';
     import { switcher } from '../switcher/switcher.svelte';
     import Icon from './Icon.svelte';
+    import { tip } from '../tooltip/tip';
     import JournalCalendar from './JournalCalendar.svelte';
     import { APP_VERSION } from '../version';
     import { customShortcuts } from '../keyboard/customShortcuts.svelte';
@@ -203,14 +204,6 @@
         dismissOnSmallScreen();
     }
 
-    // A button's tooltip, naming the keys that do the same from anywhere,
-    // the way the Edit button names its own. The keys in use, which the user
-    // may have changed, or left it without.
-    function withKeys(label: string, id: string): string {
-        const keys = customShortcuts.labelFor(id);
-        return keys ? `${label} (${keys})` : label;
-    }
-
     // The document on screen, which is not always the store's open document.
     // The store keeps the last one after the user leaves it for an index
     // page, so coming back to it needs no second load. Taken from the store
@@ -321,7 +314,7 @@
                 <button
                     class="icon-btn"
                     onclick={() => (showModal = true)}
-                    title="New note"
+                    use:tip={{ label: 'New note' }}
                     aria-label="New note"
                 >
                     <Icon name="compose" />
@@ -329,7 +322,7 @@
                 <button
                     class="icon-btn"
                     onclick={() => (collapsed = true)}
-                    title={withKeys('Hide sidebar', 'sidebar')}
+                    use:tip={{ label: 'Hide sidebar', shortcut: 'sidebar' }}
                     aria-label="Hide sidebar"
                 >
                     <Icon name="panel-left" />
@@ -343,7 +336,7 @@
             class="search-btn"
             class:active={onSearchPage}
             onclick={goToSwitcher}
-            title={withKeys('Search or jump to', 'switcher')}
+            use:tip={{ label: 'Search or jump to', shortcut: 'switcher' }}
         >
             <Icon name="search" size={16} />
             <span class="grow">{small ? 'Search' : 'Search or jump to'}</span>
@@ -359,7 +352,7 @@
                     class:active={onTodaysJournal}
                     aria-current={onTodaysJournal ? 'page' : undefined}
                     onclick={goToToday}
-                    title={withKeys("Today's journal", 'today')}
+                    use:tip={{ label: "Today's journal", shortcut: 'today' }}
                 >
                     <Icon name="today" />
                     <span class="nav-label">Today</span>
@@ -373,7 +366,7 @@
                     class:active={onJournalsPage}
                     aria-current={onJournalsPage ? 'page' : undefined}
                     onclick={goToJournals}
-                    title={withKeys('Journals', 'journals')}
+                    use:tip={{ label: 'Journals', shortcut: 'journals' }}
                 >
                     <Icon name="journals" />
                     <span class="nav-label">Journals</span>
@@ -386,7 +379,7 @@
                     class:active={onNotesPage}
                     aria-current={onNotesPage ? 'page' : undefined}
                     onclick={goToNotes}
-                    title={withKeys('Notes', 'notes')}
+                    use:tip={{ label: 'Notes', shortcut: 'notes' }}
                 >
                     <Icon name="notes" />
                     <span class="nav-label">Notes</span>
@@ -399,7 +392,7 @@
                     class:active={onTodosPage}
                     aria-current={onTodosPage ? 'page' : undefined}
                     onclick={goToTodos}
-                    title={withKeys('Todos', 'todos')}
+                    use:tip={{ label: 'Todos', shortcut: 'todos' }}
                 >
                     <Icon name="todos" />
                     <span class="nav-label">Todos</span>
@@ -412,7 +405,7 @@
                     class:active={onTagsPage}
                     aria-current={onTagsPage ? 'page' : undefined}
                     onclick={goToTags}
-                    title={withKeys('Tags', 'tags')}
+                    use:tip={{ label: 'Tags', shortcut: 'tags' }}
                 >
                     <Icon name="tags" />
                     <span class="nav-label">Tags</span>
@@ -436,7 +429,7 @@
                     <button
                         class="icon-btn small"
                         onclick={() => (showModal = true)}
-                        title="New note"
+                        use:tip={{ label: 'New note' }}
                         aria-label="New pinned note"><Icon name="plus" size={16} /></button
                     >
                 </h3>
@@ -491,7 +484,7 @@
                         class="icon-btn"
                         class:active={onHelpPage}
                         onclick={goToHelp}
-                        title={withKeys('Help and keyboard shortcuts', 'help')}
+                        use:tip={{ label: 'Help and keyboard shortcuts', shortcut: 'help' }}
                         aria-label="Help"
                         aria-current={onHelpPage ? 'page' : undefined}
                     >
@@ -502,7 +495,7 @@
                     <button
                         class="icon-btn"
                         onclick={goToSettings}
-                        title={withKeys('Settings', 'settings')}
+                        use:tip={{ label: 'Settings', shortcut: 'settings' }}
                         aria-label="Settings"
                     >
                         <Icon name="settings" />
@@ -510,7 +503,7 @@
                     <button
                         class="version-btn"
                         onclick={goToAbout}
-                        title="About Oyot and what's new"
+                        use:tip={{ label: "About Oyot and what's new" }}
                     >
                         v{APP_VERSION}
                     </button>

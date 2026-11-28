@@ -3,6 +3,7 @@
     import { FORMATTING, HISTORY, TOOLS, pressedTools, type Tool } from './toolbarTools';
     import { customShortcuts } from '$lib/keyboard/customShortcuts.svelte';
     import { shortcutLabel } from '$lib/keyboard/keys';
+    import { tip } from '$lib/tooltip/tip';
 
     interface Props {
         editor: Editor | null;
@@ -14,13 +15,6 @@
     // does, so the toolbar teaches the faster way in as it is used. The keys
     // in use, which the user may have changed; a tool shares its id with
     // its shortcut. One whose keys cannot be changed names them itself.
-    function tooltip(tool: Tool): string {
-        const keys =
-            customShortcuts.labelFor(tool.id) ??
-            (tool.keys ? shortcutLabel(tool.keys, customShortcuts.command) : null);
-        return keys ? `${tool.label} (${keys})` : tool.label;
-    }
-
     // Whether the formatting tools run on past either end of their strip,
     // which is then faded on that side to say there is more to scroll to.
     let strip = $state<HTMLDivElement | null>(null);
@@ -100,7 +94,11 @@
         class:pressed={pressed.has(tool.id)}
         aria-pressed={tool.toggles ? pressed.has(tool.id) : undefined}
         aria-disabled={unavailable.has(tool.id) || undefined}
-        title={tooltip(tool)}
+        use:tip={{
+            label: tool.label,
+            shortcut: tool.id,
+            keys: tool.keys ? shortcutLabel(tool.keys, customShortcuts.command) : null,
+        }}
         aria-label={tool.label}
         onclick={() => press(tool)}
     >

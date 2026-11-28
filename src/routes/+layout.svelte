@@ -21,6 +21,7 @@
     import { rememberWorkspacePath } from '$lib/components/SettingsShell.svelte';
     import QuickSwitcher from '$lib/components/QuickSwitcher.svelte';
     import MenuHost from '$lib/components/MenuHost.svelte';
+    import TooltipHost from '$lib/components/TooltipHost.svelte';
     import EmailPreview from '$lib/components/EmailPreview.svelte';
     import { closeEmail } from '$lib/services/navigation';
     import { switcher } from '$lib/switcher/switcher.svelte';
@@ -167,6 +168,8 @@
 <QuickSwitcher />
 
 <MenuHost />
+
+<TooltipHost />
 
 <ToastContainer />
 

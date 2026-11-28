@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { customShortcuts } from '$lib/keyboard/customShortcuts.svelte';
+    import { tip } from '$lib/tooltip/tip';
     import Icon from '$lib/components/Icon.svelte';
 
     // Switches the open document between reading and editing: Read and Edit
@@ -11,17 +11,19 @@
     }
 
     let { editing, onToggle }: Props = $props();
-
-    // Its keys, which the user may have changed, or left it without.
-    let shortcut = $derived(customShortcuts.labelFor('edit'));
-    let hint = $derived(
-        `${editing ? 'Stop editing and go back to reading' : 'Edit this page'}${shortcut ? ` (${shortcut})` : ''}`,
-    );
 </script>
 
 <!-- One switch with both modes on it, so which one is on is plain from
      across the room, and pressing either says what it does. -->
-<div class="mode-switch" role="group" aria-label="Mode" title={hint}>
+<div
+    class="mode-switch"
+    role="group"
+    aria-label="Mode"
+    use:tip={{
+        label: editing ? 'Stop editing and go back to reading' : 'Edit this page',
+        shortcut: 'edit',
+    }}
+>
     <button class:on={!editing} aria-pressed={!editing} onclick={() => editing && onToggle()}>
         <Icon name="read" size={15} />
         <span class="label">Read</span>

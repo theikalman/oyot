@@ -11,6 +11,7 @@
     import WorkspaceShell from '$lib/components/WorkspaceShell.svelte';
     import PinToggle from '$lib/components/PinToggle.svelte';
     import Icon from '$lib/components/Icon.svelte';
+    import { tip } from '$lib/tooltip/tip';
     import { swipe } from '$lib/gestures/swipe';
     import { openJournal } from '$lib/services/journals';
     import { toasts } from '$lib/services/toast';
@@ -183,11 +184,6 @@
     // The Edit button's shortcut, taken wherever focus is on the page, so it
     // works from the document while editing and from nowhere in particular
     // while reading, when the document cannot take focus.
-    function withKeys(label: string, id: string): string {
-        const keys = customShortcuts.labelFor(id);
-        return keys ? `${label} (${keys})` : label;
-    }
-
     function handleKeydown(event: KeyboardEvent) {
         if (view !== 'editor' || !customShortcuts.matches('edit', event)) return;
         event.preventDefault();
@@ -256,13 +252,13 @@
             <button
                 class="day-step"
                 onclick={() => stepDay(-1)}
-                title={withKeys('The day before', 'previousDay')}
+                use:tip={{ label: 'The day before', shortcut: 'previousDay' }}
                 aria-label="The day before"><Icon name="chevron-left" /></button
             >
             <button
                 class="day-step"
                 onclick={() => stepDay(1)}
-                title={withKeys('The day after', 'nextDay')}
+                use:tip={{ label: 'The day after', shortcut: 'nextDay' }}
                 aria-label="The day after"><Icon name="chevron-right" /></button
             >
         {/if}
