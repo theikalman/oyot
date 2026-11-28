@@ -7,7 +7,6 @@ import {
     nextNoteOrder,
     NOTE_ORDERS,
     notesOf,
-    noteStatus,
     parseNoteOrder,
     pinnedNotes,
     sortNotes,
@@ -186,34 +185,6 @@ describe('filterNotes', () => {
         it('keeps every note with a tag at all for a hash on its own', () => {
             expect(ids('#')).toEqual(['n2', 'n3']);
         });
-    });
-});
-
-describe('noteStatus', () => {
-    it('says when nothing has been written', () => {
-        expect(noteStatus(doc('n1', 'Empty', 'note', { has_content: false }))).toBe(
-            'Nothing written yet',
-        );
-    });
-
-    it('counts the todos still open', () => {
-        const one = doc('n1', 'One', 'note', { todo_count: 3, completed_todo_count: 2 });
-        const two = doc('n2', 'Two', 'note', { todo_count: 3, completed_todo_count: 1 });
-
-        expect(noteStatus(one)).toBe('1 open todo');
-        expect(noteStatus(two)).toBe('2 open todos');
-    });
-
-    it('says when every todo is done', () => {
-        const one = doc('n1', 'One', 'note', { todo_count: 1, completed_todo_count: 1 });
-        const all = doc('n2', 'All', 'note', { todo_count: 4, completed_todo_count: 4 });
-
-        expect(noteStatus(one)).toBe('1 todo, done');
-        expect(noteStatus(all)).toBe('4 todos, all done');
-    });
-
-    it('says nothing about a note with writing and no todos', () => {
-        expect(noteStatus(doc('n1', 'Prose', 'note'))).toBe('');
     });
 });
 

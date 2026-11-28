@@ -67,20 +67,6 @@ export function filterNotes(
     );
 }
 
-/**
- * What a row says about a note, spelled out the way the journal index spells
- * out a day: a bare number leaves the reader to work out what is being counted.
- */
-export function noteStatus(note: DocumentSummary): string {
-    if (!note.has_content) return 'Nothing written yet';
-    const open = Math.max(note.todo_count - note.completed_todo_count, 0);
-    if (open > 0) return open === 1 ? '1 open todo' : `${open} open todos`;
-    if (note.todo_count > 0) {
-        return note.todo_count === 1 ? '1 todo, done' : `${note.todo_count} todos, all done`;
-    }
-    return '';
-}
-
 /** The orders the Notes page can list notes in, as it offers them. */
 export const NOTE_ORDERS = ['name', 'created', 'edited'] as const;
 

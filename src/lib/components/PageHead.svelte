@@ -74,9 +74,10 @@
         padding: 28px 40px 18px;
     }
 
+    /* Never squeezed by the controls: they wrap under it instead. */
     .heading {
-        flex: 1;
-        min-width: 0;
+        flex: 1 0 auto;
+        max-width: 100%;
     }
 
     .tools {

@@ -6,13 +6,17 @@
     import { noteImport } from '$lib/import';
     import { onDestroy } from 'svelte';
     import {
+        editedLabel,
         filterNotes,
         NOTE_ORDER_LABELS,
         NOTE_ORDERS,
         notesOf,
-        noteStatus,
+        openTodos,
+        pinnedNotes,
         sortNotes,
     } from '$lib/notes/noteIndex';
+    import { notesView } from '$lib/notes/notesView.svelte';
+    import { tip } from '$lib/tooltip/tip';
     import { noteOrder } from '$lib/notes/noteOrder.svelte';
     import { NO_TAGS, tagsOf, type TagsByDocument } from '$lib/tags/documentTags';
     import type { DocumentSummary } from '$lib/types';
@@ -72,6 +76,18 @@
     // are there on its row.
     let filter = $state('');
     let shown = $derived(sortNotes(filterNotes(notes, filter, tags), noteOrder.value));
+
+    // Pinned notes as cards at the top, in the order they have in the
+    // sidebar, and every other note under them, as the design draws it.
+    let pinnedShown = $derived(pinnedNotes(shown));
+    let rest = $derived(shown.filter((note) => !note.pinned));
+
+    // "Edited yesterday", counted from now, which moves on at midnight.
+    let now = $state(new Date());
+    $effect(() => {
+        const timer = setInterval(() => (now = new Date()), 60_000);
+        return () => clearInterval(timer);
+    });
 
     let creating = $state(false);
     let renaming = $state<DocumentSummary | null>(null);
@@ -134,6 +150,51 @@
     </button>
 {/snippet}
 
+{#snippet more(note: DocumentSummary)}
+    <button
+        class="row-menu-btn"
+        onclick={(e) => menu.toggle(e.currentTarget, noteMenu(note), note.title)}
+        use:tip={{ label: 'More' }}
+        aria-label="Options for {note.title}"
+        aria-haspopup="menu"
+        aria-expanded={menu.isOpenAt(rowButtons[note.id])}
+        bind:this={rowButtons[note.id]}
+    >
+        <Icon name="more" size={16} />
+    </button>
+{/snippet}
+
+<!-- A note as a card: pinned ones always, and every note in the Cards view. -->
+{#snippet card(note: DocumentSummary)}
+    {@const noteTags = tagsOf(tags, note.id)}
+    {@const open = openTodos(note)}
+    <div
+        class="ncard"
+        class:empty={!note.has_content}
+        use:actions={{ items: () => noteMenu(note), label: note.title }}
+    >
+        <button class="card-open" onclick={() => openDocument(note.id)}>
+            <span class="icon-tile accent card-icon"><Icon name="note" size={16} /></span>
+            <span class="card-title">{note.title}</span>
+        </button>
+        {#if noteTags.length > 0}
+            <span class="card-tags">
+                {#each noteTags.slice(0, 2) as tag (tag)}
+                    <TagPill name={tag} onclick={() => openTag(tag)} />
+                {/each}
+            </span>
+        {/if}
+        <span class="card-foot">
+            {#if open > 0}
+                <span class="badge todo">{open} open</span>
+            {:else}
+                <span class="quiet">Edited {editedLabel(note.updated_at, now).toLowerCase()}</span>
+            {/if}
+            <span class="card-more">{@render more(note)}</span>
+        </span>
+    </div>
+{/snippet}
+
 <WorkspaceShell title="Notes" headless {phoneBar}>
     {#if viewport.phone}
         <PhoneNotes
@@ -162,12 +223,28 @@
                         options={sortOptions}
                         label="Sort notes by"
                     />
+                    <div class="seg" role="group" aria-label="View">
+                        <button
+                            class:on={notesView.value === 'list'}
+                            aria-pressed={notesView.value === 'list'}
+                            onclick={() => (notesView.value = 'list')}
+                            use:tip={{ label: 'List' }}
+                            aria-label="List"><Icon name="list" size={16} /></button
+                        >
+                        <button
+                            class:on={notesView.value === 'cards'}
+                            aria-pressed={notesView.value === 'cards'}
+                            onclick={() => (notesView.value = 'cards')}
+                            use:tip={{ label: 'Cards' }}
+                            aria-label="Cards"><Icon name="grid" size={16} /></button
+                        >
+                    </div>
                 {/if}
                 <button
                     class="btn"
                     onclick={handleImport}
                     disabled={noteImport.running}
-                    title="Make a note of each Markdown or HTML file you pick"
+                    use:tip={{ label: 'Make a note of each Markdown or HTML file you pick' }}
                 >
                     {noteImport.label}
                 </button>
@@ -185,62 +262,82 @@
             {:else if shown.length === 0}
                 <p class="note">No note matches "{filter.trim()}".</p>
             {:else}
-                <ul class="note-list">
-                    {#each shown as note (note.id)}
-                        {@const noteTags = tagsOf(tags, note.id)}
-                        {@const status = noteStatus(note)}
-                        <!-- The row is the container, not the button: the tags, the
-                         pin and the menu are buttons of their own, and one
-                         button cannot hold another. -->
-                        <li
-                            class="note-row"
-                            class:empty={!note.has_content}
-                            use:actions={{ items: () => noteMenu(note), label: note.title }}
-                        >
-                            <button
-                                class="note-open"
-                                onclick={() => openDocument(note.id)}
-                                title="Open {note.title}"
-                            >
-                                <span class="note-title">{note.title}</span>
-                            </button>
-                            {#if noteTags.length > 0}
-                                <!-- Each chip is its own button, as on the journal
-                                 index, so a tag is a way out of this page as
-                                 well as a label on it. -->
-                                <span class="note-tags">
-                                    {#each noteTags as tag (tag)}
-                                        <TagPill name={tag} onclick={() => openTag(tag)} />
-                                    {/each}
-                                </span>
-                            {/if}
-                            <span class="note-status">
-                                {#if /open|done/.test(status)}
-                                    <span
-                                        class="badge"
-                                        class:todo={status.includes('open')}
-                                        class:ok={status.includes('done')}>{status}</span
+                {#if pinnedShown.length > 0}
+                    <h2 class="grp-h"><Icon name="pin" size={14} />Pinned</h2>
+                    <div class="cards">
+                        {#each pinnedShown as note (note.id)}
+                            {@render card(note)}
+                        {/each}
+                    </div>
+                {/if}
+                {#if rest.length > 0}
+                    {#if pinnedShown.length > 0}
+                        <h2 class="grp-h all">All notes</h2>
+                    {/if}
+                    {#if notesView.value === 'cards'}
+                        <div class="cards">
+                            {#each rest as note (note.id)}
+                                {@render card(note)}
+                            {/each}
+                        </div>
+                    {:else}
+                        <div class="table" role="table" aria-label="Notes">
+                            <div class="trow head" role="row">
+                                <span role="columnheader">Title</span>
+                                <span role="columnheader" class="col-tags">Tags</span>
+                                <span role="columnheader">Todos</span>
+                                <span role="columnheader">Edited</span>
+                                <span role="columnheader"><span class="sr-only">Actions</span></span
+                                >
+                            </div>
+                            {#each rest as note (note.id)}
+                                {@const noteTags = tagsOf(tags, note.id)}
+                                {@const open = openTodos(note)}
+                                <!-- The row is the container, not the button: the
+                                     tags, the pin and the menu are buttons of their
+                                     own, and one button cannot hold another. -->
+                                <div
+                                    class="trow"
+                                    class:empty={!note.has_content}
+                                    role="row"
+                                    use:actions={{ items: () => noteMenu(note), label: note.title }}
+                                >
+                                    <span role="cell" class="cell-title">
+                                        <button
+                                            class="note-open"
+                                            onclick={() => openDocument(note.id)}
+                                        >
+                                            <span class="note-title">{note.title}</span>
+                                        </button>
+                                    </span>
+                                    <span class="note-tags col-tags" role="cell">
+                                        {#each noteTags as tag (tag)}
+                                            <TagPill name={tag} onclick={() => openTag(tag)} />
+                                        {/each}
+                                    </span>
+                                    <span role="cell">
+                                        {#if open > 0}
+                                            <span class="badge todo">{open} open</span>
+                                        {:else if note.todo_count > 0}
+                                            <span class="badge ok"
+                                                ><Icon name="check" size={12} />All done</span
+                                            >
+                                        {:else}
+                                            <span class="quiet">None</span>
+                                        {/if}
+                                    </span>
+                                    <span class="quiet" role="cell"
+                                        >{editedLabel(note.updated_at, now)}</span
                                     >
-                                {:else}
-                                    {status}
-                                {/if}
-                            </span>
-                            <PinToggle docId={note.id} pinned={note.pinned} />
-                            <button
-                                class="row-menu-btn"
-                                onclick={(e) =>
-                                    menu.toggle(e.currentTarget, noteMenu(note), note.title)}
-                                title="Note options"
-                                aria-label="Options for {note.title}"
-                                aria-haspopup="menu"
-                                aria-expanded={menu.isOpenAt(rowButtons[note.id])}
-                                bind:this={rowButtons[note.id]}
-                            >
-                                <Icon name="more" size={16} />
-                            </button>
-                        </li>
-                    {/each}
-                </ul>
+                                    <span class="row-actions" role="cell">
+                                        <PinToggle docId={note.id} pinned={note.pinned} />
+                                        {@render more(note)}
+                                    </span>
+                                </div>
+                            {/each}
+                        </div>
+                    {/if}
+                {/if}
             {/if}
         </div>
     {/if}
@@ -274,42 +371,166 @@
         line-height: 1.6;
     }
 
-    .note-list {
-        margin: 8px -12px 0;
-        padding: 0;
-        list-style: none;
+    .grp-h {
+        padding-left: 2px;
     }
 
-    .note-row {
+    .grp-h :global(.icon) {
+        color: var(--text-muted);
+    }
+
+    .grp-h.all {
+        margin-top: 18px;
+    }
+
+    /* ── Cards ── */
+    .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+        gap: 12px;
+        margin-top: 4px;
+    }
+
+    .ncard {
+        position: relative;
+        min-width: 0;
+        min-height: 150px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 14px 14px 10px;
+        border-radius: var(--radius-lg);
+        background: var(--bg-raised);
+        box-shadow:
+            0 0 0 1px var(--border-color),
+            0 1px 2px rgba(0, 0, 0, 0.03);
+    }
+
+    .ncard:hover {
+        box-shadow:
+            0 0 0 1px var(--border-light),
+            0 4px 12px -6px rgba(0, 0, 0, 0.15);
+    }
+
+    /* The whole card opens the note: the button's box covers the card, under
+       the tags and the menu, which are buttons of their own. */
+    .card-open {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 0;
+        border: none;
+        background: none;
+        color: var(--text-primary);
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .card-open::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+    }
+
+    .card-icon {
+        width: 30px;
+        height: 30px;
+        border-radius: var(--radius-md);
+    }
+
+    .card-title {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        font-size: 14px;
+        font-weight: 600;
+        line-height: 19px;
+    }
+
+    .ncard.empty .card-title {
+        color: var(--text-muted);
+        font-weight: 500;
+    }
+
+    .card-tags {
+        position: relative;
+        display: flex;
+        gap: 4px;
+        overflow: hidden;
+    }
+
+    .card-foot {
         position: relative;
         display: flex;
         align-items: center;
-        gap: 10px;
-        min-height: 46px;
-        padding: 0 6px 0 12px;
+        gap: 6px;
+        margin-top: auto;
+        min-height: 30px;
+    }
+
+    .card-more {
+        margin-left: auto;
+    }
+
+    .quiet {
+        font-size: 12.5px;
+        color: var(--text-muted);
+    }
+
+    /* ── The table ── */
+    .table {
+        --cols: minmax(0, 1fr) 230px 110px 110px 72px;
+        margin: 4px -12px 0;
+    }
+
+    .trow {
+        display: grid;
+        grid-template-columns: var(--cols);
+        align-items: center;
+        gap: 12px;
+        min-height: 44px;
+        padding: 0 12px;
         border-radius: 10px;
     }
 
-    .note-row:hover {
+    .trow.head {
+        min-height: 34px;
+        margin-bottom: 4px;
+        border-radius: 0;
+        border-bottom: 1px solid var(--border-color);
+        font-size: 12px;
+        font-weight: 550;
+        color: var(--text-muted);
+    }
+
+    .trow:not(.head):hover {
         background: var(--bg-hover);
+    }
+
+    .cell-title {
+        min-width: 0;
     }
 
     .note-open {
         display: flex;
         align-items: center;
-        flex: 1;
+        width: 100%;
         min-width: 0;
-        padding: 12px 0;
-        text-align: left;
-        background: transparent;
+        height: 44px;
+        padding: 0;
         border: none;
-        cursor: pointer;
+        background: transparent;
         color: var(--text-primary);
         font-size: 14px;
+        text-align: left;
+        cursor: pointer;
     }
 
     .note-title {
-        flex: 1;
         min-width: 0;
         font-weight: 550;
         overflow: hidden;
@@ -317,30 +538,25 @@
         white-space: nowrap;
     }
 
-    .note-row.empty .note-title {
+    .trow.empty .note-title {
         color: var(--text-muted);
         font-weight: 450;
     }
 
     .note-tags {
         display: flex;
-        flex-wrap: wrap;
         gap: 4px;
-        justify-content: flex-end;
-        max-width: 45%;
+        overflow: hidden;
     }
 
-    /* A column of its own, however much it says, so the chips beside it line
-       up from one row to the next. */
-    .note-status {
-        flex-shrink: 0;
-        min-width: 120px;
-        text-align: right;
-        font-size: 12.5px;
-        color: var(--text-muted);
+    .row-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 2px;
     }
 
     .row-menu-btn {
+        position: relative;
         display: grid;
         place-items: center;
         width: 30px;
@@ -362,49 +578,38 @@
     /* With a pointer, a row's pin (unless pinned) and menu wait for it, so
        the list reads as titles. A touch screen keeps them. */
     @media (hover: hover) {
-        .note-row .row-menu-btn:not([aria-expanded='true']),
-        .note-row :global(.pin-toggle:not(.pinned)) {
+        .trow .row-menu-btn:not([aria-expanded='true']),
+        .trow :global(.pin-toggle:not(.pinned)),
+        .ncard .row-menu-btn:not([aria-expanded='true']) {
             opacity: 0;
         }
 
-        .note-row:hover .row-menu-btn,
-        .note-row:hover :global(.pin-toggle),
-        .note-row :global(:focus-visible) {
+        .trow:hover .row-menu-btn,
+        .trow:hover :global(.pin-toggle),
+        .ncard:hover .row-menu-btn,
+        .trow :global(:focus-visible),
+        .ncard :global(:focus-visible) {
             opacity: 1;
         }
     }
 
-    /* On a phone the title and what goes beside it do not fit on one line, so
-       the title keeps the first line to itself, with the pin and the menu,
-       and the status and the tags share a second one under it. */
-    @media (max-width: 640px) {
-        .note-row {
-            flex-wrap: wrap;
-            gap: 4px;
+    /* A tablet's width: the tags give their column to the title. */
+    @media (max-width: 1099px) {
+        .table {
+            --cols: minmax(0, 1fr) 100px 100px 72px;
         }
 
-        .note-open {
-            flex-basis: calc(100% - 72px);
-        }
-
-        .note-status {
-            order: 1;
-            min-width: 0;
-            margin-bottom: 8px;
-            text-align: left;
-        }
-
-        .note-status:empty {
+        .col-tags {
             display: none;
         }
+    }
 
-        .note-tags {
-            order: 2;
-            flex: 1 1 100%;
-            min-width: 0;
-            max-width: none;
-            margin-bottom: 8px;
-            justify-content: flex-start;
-        }
+    .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
     }
 </style>
