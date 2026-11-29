@@ -37,7 +37,7 @@
     import { menu } from '$lib/menu/menu.svelte';
     import { documentMenu } from '$lib/menu/documentMenu';
     import { editedAgo } from '$lib/notes/noteIndex';
-    import { outlinePanel } from '$lib/editor/outlinePanel.svelte';
+    import { outlinePanel } from '$lib/editor/outlineVisibility.svelte';
     import OutlinePanel from '$lib/editor/OutlinePanel.svelte';
     import JournalCalendar from '$lib/components/JournalCalendar.svelte';
     import NotesList from '$lib/notes/NotesList.svelte';
