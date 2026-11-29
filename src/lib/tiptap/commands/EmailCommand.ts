@@ -20,7 +20,11 @@ const ENVELOPE_ICON =
 export function registerEmailCommand(): void {
     const command: SlashCommand = {
         id: 'email',
-        label: 'Attach Email',
+        label: 'Email',
+        group: 'insert',
+        order: 6,
+        hint: () => '.eml',
+        aliases: ['attach email', 'eml', 'mail'],
         icon: ENVELOPE_ICON,
         onSelect: (props: CommandSelectProps) => {
             const editor = props.editor as Editor;

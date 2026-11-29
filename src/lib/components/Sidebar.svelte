@@ -1,10 +1,11 @@
 <script lang="ts" module>
-    // Tablets and phones start with the sidebar hidden so the editor gets the
-    // full width; the » before the page's title brings it back.
-    const SMALL_SCREEN_QUERY = '(max-width: 768px)';
+    import { isFolded, isPhone } from '../utils/viewport.svelte';
 
+    // Phones and tablets start with the sidebar folded away so the page gets
+    // the width: a drawer behind the menu button on a phone, a rail of icons
+    // on a tablet. Either opens it in full, over the page.
     export function isSmallScreen(): boolean {
-        return typeof window !== 'undefined' && window.matchMedia(SMALL_SCREEN_QUERY).matches;
+        return isPhone();
     }
 
     // Whether the sidebar was hidden the last time it was on a wide screen.
@@ -14,11 +15,11 @@
     let hiddenWhenWide = false;
 
     /**
-     * Whether a page's sidebar starts out hidden: always on a small screen,
-     * where it would cover the page, and on a wide one as it was left there.
+     * Whether a page's sidebar starts out hidden: always on a phone or a
+     * tablet, where it would cover the page, and on a desktop as it was left.
      */
     export function startsCollapsed(): boolean {
-        return isSmallScreen() || hiddenWhenWide;
+        return isFolded() || hiddenWhenWide;
     }
 </script>
 
@@ -27,7 +28,9 @@
     import type { DocumentSummary } from '../types';
     import { goto } from '$app/navigation';
     import { resolve } from '$app/paths';
-    import { movePinnedNote, setPinned } from '../services/documentActions';
+    import { movePinnedNote } from '../services/documentActions';
+    import { documentMenu } from '../menu/documentMenu';
+    import type { MenuItem } from '../menu/items';
     import { openJournal } from '../services/journals';
     import {
         openDocument,
@@ -47,7 +50,10 @@
     import { canSignal, connectedPeers, aggregateSyncPhase, pairedDevices } from '../stores/sync';
     import { SYNC_TONE_COLORS, syncBadge } from '../sync/syncBadge';
     import { switcher } from '../switcher/switcher.svelte';
-    import Icon from './Icon.svelte';
+    import { viewport } from '../utils/viewport.svelte';
+    import { appCommands } from '../switcher/appCommands.svelte';
+    import Icon, { type IconName } from './Icon.svelte';
+    import { tip } from '../tooltip/tip';
     import JournalCalendar from './JournalCalendar.svelte';
     import { APP_VERSION } from '../version';
     import { customShortcuts } from '../keyboard/customShortcuts.svelte';
@@ -75,35 +81,55 @@
     }
 
     let showModal = $state(false);
-    let small = $state(isSmallScreen());
+    // Started from the pinned list, a note starts pinned: what is added to a
+    // list lands in it. From the pen at the top, or the quick switcher, not.
+    let newNotePinned = $state(false);
 
-    // Follow the viewport rather than sampling it once at startup. Rotating a
+    function startNote(pinned: boolean) {
+        newNotePinned = pinned;
+        showModal = true;
+    }
+
+    // The quick switcher's > New note.
+    $effect(() =>
+        appCommands.register({
+            id: 'newNote',
+            label: 'New note',
+            icon: 'compose',
+            run: () => startNote(false),
+        }),
+    );
+    // A phone, for what only a phone's drawer does differently; a tablet,
+    // which folds the sidebar to a rail; and either, where open it is a
+    // drawer over the page.
+    let small = $derived(viewport.phone);
+    let tablet = $derived(viewport.tablet);
+    let folds = $derived(small || tablet);
+
+    // Follow the window rather than sampling it once at startup. Rotating a
     // tablet or resizing a window left the sidebar in whatever state it had
-    // been in when the app opened. Becoming small puts it out of the way;
-    // becoming wide keeps it open if it was, and otherwise brings it back as
-    // it was last left on a wide screen.
+    // been in when the app opened. Becoming a phone or a tablet folds it
+    // away; becoming a desktop keeps it open if it was, and otherwise brings
+    // it back as it was last left on a desktop.
+    let lastSize = viewport.size;
     $effect(() => {
-        if (typeof window === 'undefined') return;
-        const mq = window.matchMedia(SMALL_SCREEN_QUERY);
-        const onChange = (e: MediaQueryListEvent) => {
-            small = e.matches;
-            collapsed = e.matches || (collapsed && hiddenWhenWide);
-        };
-        mq.addEventListener('change', onChange);
-        return () => mq.removeEventListener('change', onChange);
+        const size = viewport.size;
+        if (size === lastSize) return;
+        lastSize = size;
+        collapsed = size !== 'desktop' || (collapsed && hiddenWhenWide);
     });
 
-    // On a wide screen, the next page's sidebar starts as this one is now.
-    // Only there: on a small screen every page starts with it hidden.
+    // On a desktop, the next page's sidebar starts as this one is now. Only
+    // there: on a phone or a tablet every page starts with it folded.
     $effect(() => {
-        if (!small) hiddenWhenWide = collapsed;
+        if (!folds) hiddenWhenWide = collapsed;
     });
 
-    // On a phone the sidebar covers the editor rather than sitting beside it,
-    // so picking something has to get it out of the way. Expanded, it left
-    // about 125px of a 375px screen to write in.
+    // Folded, the sidebar covers the page when open rather than sitting
+    // beside it, so picking something has to get it out of the way. On a
+    // phone, expanded, it left about 125px of a 375px screen to write in.
     function dismissOnSmallScreen() {
-        if (small) collapsed = true;
+        if (folds) collapsed = true;
     }
 
     // Recomputed rather than read from `new Date()` at render time, so an app
@@ -199,14 +225,6 @@
         dismissOnSmallScreen();
     }
 
-    // A button's tooltip, naming the keys that do the same from anywhere,
-    // the way the Edit button names its own. The keys in use, which the user
-    // may have changed, or left it without.
-    function withKeys(label: string, id: string): string {
-        const keys = customShortcuts.labelFor(id);
-        return keys ? `${label} (${keys})` : label;
-    }
-
     // The document on screen, which is not always the store's open document.
     // The store keeps the last one after the user leaves it for an index
     // page, so coming back to it needs no second load. Taken from the store
@@ -232,44 +250,22 @@
         $documents.filter((d: DocumentSummary) => d.doc_type === 'note').length,
     );
 
-    let openMenuId = $state<string | null>(null);
     let renameDoc = $state<DocumentSummary | null>(null);
     let deleteDoc = $state<DocumentSummary | null>(null);
 
-    function toggleMenu(e: MouseEvent, docId: string) {
-        e.stopPropagation();
-        openMenuId = openMenuId === docId ? null : docId;
-    }
-
-    function handleWindowClick(e: MouseEvent) {
-        const target = e.target as HTMLElement;
-        if (!target.closest('.doc-menu-btn') && !target.closest('.doc-menu')) {
-            openMenuId = null;
-        }
-    }
-
-    function startRename(doc: DocumentSummary) {
-        renameDoc = doc;
-        openMenuId = null;
-    }
-
-    function startDelete(doc: DocumentSummary) {
-        deleteDoc = doc;
-        openMenuId = null;
-    }
-
-    async function togglePin(doc: DocumentSummary) {
-        openMenuId = null;
-        try {
-            await setPinned(doc.id, !doc.pinned);
-        } catch (err) {
-            console.error('[Sidebar] Failed to change the pin:', err);
-            toasts.error(doc.pinned ? 'Could not unpin this note' : 'Could not pin this note');
-        }
+    // A pinned note's menu: its actions, and moving it a place at a time.
+    function pinnedMenu(doc: DocumentSummary, index: number): MenuItem[] {
+        return documentMenu(doc, {
+            open: false,
+            onRename: (d) => (renameDoc = d),
+            onDelete: (d) => (deleteDoc = d),
+            onMoveUp: index > 0 ? () => reorderPinned(doc.id, index - 1) : undefined,
+            onMoveDown:
+                index < pinned.length - 1 ? () => reorderPinned(doc.id, index + 1) : undefined,
+        });
     }
 
     async function reorderPinned(docId: string, to: number) {
-        openMenuId = null;
         try {
             await movePinnedNote(docId, to);
         } catch (err) {
@@ -319,11 +315,66 @@
     }
 </script>
 
-<svelte:window onclick={handleWindowClick} />
-
 <!-- Shown and hidden by the button before the page's title, in the
      workspace's header. On a phone it is a drawer over the page. -->
-<aside id="sidebar" class="sidebar" class:collapsed class:overlay={small && !collapsed}>
+<!-- A tablet's rail: the sidebar folded to its places, as icons. The logo
+     opens it in full, as a swipe in from the left edge does. -->
+{#if tablet && collapsed}
+    <nav class="rail" aria-label="Places">
+        <button
+            class="rail-logo"
+            onclick={() => (collapsed = false)}
+            use:tip={{ label: 'Show sidebar', shortcut: 'sidebar' }}
+            aria-label="Show sidebar"
+            aria-expanded={false}
+            aria-controls="sidebar"
+        >
+            <span class="logo" aria-hidden="true"><span class="logo-o"></span></span>
+        </button>
+        {#each [{ label: "Today's journal", icon: 'today', on: onTodaysJournal, go: goToToday, shortcut: 'today' }, { label: 'Journals', icon: 'journals', on: onJournalsPage, go: goToJournals, shortcut: 'journals' }, { label: 'Notes', icon: 'notes', on: onNotesPage || shownDocument?.doc_type === 'note', go: goToNotes, shortcut: 'notes' }, { label: 'Todos', icon: 'todos', on: onTodosPage, go: goToTodos, shortcut: 'todos' }, { label: 'Tags', icon: 'tags', on: onTagsPage, go: goToTags, shortcut: 'tags' }] as place (place.label)}
+            <button
+                class="rail-i"
+                class:on={place.on}
+                aria-current={place.on ? 'page' : undefined}
+                onclick={place.go}
+                use:tip={{ label: place.label, shortcut: place.shortcut }}
+                aria-label={place.label}
+            >
+                <Icon name={place.icon as IconName} />
+            </button>
+        {/each}
+        <span class="rail-sep" aria-hidden="true"></span>
+        <button
+            class="rail-i"
+            class:on={onSearchPage}
+            onclick={goToSwitcher}
+            use:tip={{ label: 'Search or jump to', shortcut: 'switcher' }}
+            aria-label="Search or jump to"
+        >
+            <Icon name="search" />
+        </button>
+        <span class="grow"></span>
+        <button
+            class="rail-i"
+            onclick={goToDevices}
+            use:tip={{ label: `${syncState.label} · ${deviceCount}` }}
+            aria-label="{syncState.label}, {deviceCount}. Devices and sync"
+        >
+            <span class="rail-dot" style="background-color: {SYNC_TONE_COLORS[syncState.tone]}"
+            ></span>
+        </button>
+        <button
+            class="rail-i"
+            onclick={goToSettings}
+            use:tip={{ label: 'Settings', shortcut: 'settings' }}
+            aria-label="Settings"
+        >
+            <Icon name="settings" />
+        </button>
+    </nav>
+{/if}
+
+<aside id="sidebar" class="sidebar" class:collapsed class:overlay={folds && !collapsed}>
     {#if !collapsed}
         <div class="sidebar-top">
             <span class="logo" aria-hidden="true"><span class="logo-o"></span></span>
@@ -340,8 +391,8 @@
             {:else}
                 <button
                     class="icon-btn"
-                    onclick={() => (showModal = true)}
-                    title="New note"
+                    onclick={() => startNote(false)}
+                    use:tip={{ label: 'New note' }}
                     aria-label="New note"
                 >
                     <Icon name="compose" />
@@ -349,7 +400,7 @@
                 <button
                     class="icon-btn"
                     onclick={() => (collapsed = true)}
-                    title={withKeys('Hide sidebar', 'sidebar')}
+                    use:tip={{ label: 'Hide sidebar', shortcut: 'sidebar' }}
                     aria-label="Hide sidebar"
                 >
                     <Icon name="panel-left" />
@@ -363,7 +414,7 @@
             class="search-btn"
             class:active={onSearchPage}
             onclick={goToSwitcher}
-            title={withKeys('Search or jump to', 'switcher')}
+            use:tip={{ label: 'Search or jump to', shortcut: 'switcher' }}
         >
             <Icon name="search" size={16} />
             <span class="grow">{small ? 'Search' : 'Search or jump to'}</span>
@@ -379,7 +430,7 @@
                     class:active={onTodaysJournal}
                     aria-current={onTodaysJournal ? 'page' : undefined}
                     onclick={goToToday}
-                    title={withKeys("Today's journal", 'today')}
+                    use:tip={{ label: "Today's journal", shortcut: 'today' }}
                 >
                     <Icon name="today" />
                     <span class="nav-label">Today</span>
@@ -393,7 +444,7 @@
                     class:active={onJournalsPage}
                     aria-current={onJournalsPage ? 'page' : undefined}
                     onclick={goToJournals}
-                    title={withKeys('Journals', 'journals')}
+                    use:tip={{ label: 'Journals', shortcut: 'journals' }}
                 >
                     <Icon name="journals" />
                     <span class="nav-label">Journals</span>
@@ -406,7 +457,7 @@
                     class:active={onNotesPage}
                     aria-current={onNotesPage ? 'page' : undefined}
                     onclick={goToNotes}
-                    title={withKeys('Notes', 'notes')}
+                    use:tip={{ label: 'Notes', shortcut: 'notes' }}
                 >
                     <Icon name="notes" />
                     <span class="nav-label">Notes</span>
@@ -419,7 +470,7 @@
                     class:active={onTodosPage}
                     aria-current={onTodosPage ? 'page' : undefined}
                     onclick={goToTodos}
-                    title={withKeys('Todos', 'todos')}
+                    use:tip={{ label: 'Todos', shortcut: 'todos' }}
                 >
                     <Icon name="todos" />
                     <span class="nav-label">Todos</span>
@@ -432,7 +483,7 @@
                     class:active={onTagsPage}
                     aria-current={onTagsPage ? 'page' : undefined}
                     onclick={goToTags}
-                    title={withKeys('Tags', 'tags')}
+                    use:tip={{ label: 'Tags', shortcut: 'tags' }}
                 >
                     <Icon name="tags" />
                     <span class="nav-label">Tags</span>
@@ -455,8 +506,8 @@
                     Pinned
                     <button
                         class="icon-btn small"
-                        onclick={() => (showModal = true)}
-                        title="New note"
+                        onclick={() => startNote(true)}
+                        use:tip={{ label: 'New pinned note' }}
                         aria-label="New pinned note"><Icon name="plus" size={16} /></button
                     >
                 </h3>
@@ -464,14 +515,9 @@
                     <DocumentList
                         documents={pinned}
                         {currentDocId}
-                        {openMenuId}
                         onOpen={handleDocClick}
-                        onToggleMenu={toggleMenu}
-                        onRename={startRename}
-                        onDelete={startDelete}
-                        onTogglePin={togglePin}
+                        menuFor={pinnedMenu}
                         onReorder={reorderPinned}
-                        onDragStart={() => (openMenuId = null)}
                     />
                 {:else}
                     <!-- Where everyone starts after updating, since no note
@@ -516,7 +562,7 @@
                         class="icon-btn"
                         class:active={onHelpPage}
                         onclick={goToHelp}
-                        title={withKeys('Help and keyboard shortcuts', 'help')}
+                        use:tip={{ label: 'Help and keyboard shortcuts', shortcut: 'help' }}
                         aria-label="Help"
                         aria-current={onHelpPage ? 'page' : undefined}
                     >
@@ -527,7 +573,7 @@
                     <button
                         class="icon-btn"
                         onclick={goToSettings}
-                        title={withKeys('Settings', 'settings')}
+                        use:tip={{ label: 'Settings', shortcut: 'settings' }}
                         aria-label="Settings"
                     >
                         <Icon name="settings" />
@@ -535,7 +581,7 @@
                     <button
                         class="version-btn"
                         onclick={goToAbout}
-                        title="About Oyot and what's new"
+                        use:tip={{ label: "About Oyot and what's new" }}
                     >
                         v{APP_VERSION}
                     </button>
@@ -545,16 +591,14 @@
     {/if}
 </aside>
 
-{#if small && !collapsed}
+{#if folds && !collapsed}
     <!-- Tapping away closes it. -->
     <div class="sidebar-scrim" role="presentation" onclick={() => (collapsed = true)}></div>
 {/if}
 
 {#if showModal}
-    <!-- Started from the pinned list, so it starts pinned: what is added
-         to a list lands in it. The dialog shows the choice, and it can be
-         unticked. -->
-    <NewNoteDialog pinned onClose={() => (showModal = false)} />
+    <!-- The dialog shows whether it starts pinned, and it can be changed. -->
+    <NewNoteDialog pinned={newNotePinned} onClose={() => (showModal = false)} />
 {/if}
 
 {#if renameDoc}
@@ -579,6 +623,79 @@
 
     .sidebar.collapsed {
         display: none;
+    }
+
+    /* ── A tablet's rail ── */
+    .rail {
+        width: 64px;
+        flex-shrink: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        padding: 12px 0;
+        background: var(--bg-secondary);
+    }
+
+    .rail-logo {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        margin-bottom: 8px;
+        padding: 0;
+        border: none;
+        border-radius: 12px;
+        background: none;
+        cursor: pointer;
+    }
+
+    .rail-logo .logo {
+        width: 30px;
+        height: 30px;
+        border-radius: 9px;
+    }
+
+    .rail-i {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        border: none;
+        border-radius: 12px;
+        background: none;
+        color: var(--text-secondary);
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    .rail-i:hover {
+        background: var(--bg-hover);
+        color: var(--text-primary);
+    }
+
+    .rail-i.on {
+        background: var(--bg-primary);
+        color: var(--info-text);
+        box-shadow: var(--shadow-sheet);
+    }
+
+    .rail-sep {
+        width: 24px;
+        height: 1px;
+        margin: 6px 0;
+        background: var(--border-light);
+    }
+
+    .rail-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+    }
+
+    .rail .grow {
+        flex: 1;
     }
 
     /* A drawer over the page on a phone, the same sidebar the desktop has,

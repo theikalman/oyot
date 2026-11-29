@@ -1,8 +1,10 @@
 <script lang="ts">
+    import { page } from '$app/state';
     import { documents } from '$lib/stores/app';
     import { indexRevision } from '$lib/stores/derivedIndex';
     import { openDocument, openTag } from '$lib/services/navigation';
     import { loadTagsByDocument } from '$lib/services/tags';
+    import { loadPreviews } from '$lib/services/previews';
     import { tick } from 'svelte';
     import { journalTitleFor, monthLabel } from '$lib/calendar/calendar';
     import { openJournal } from '$lib/services/journals';
@@ -21,6 +23,10 @@
     import { groupByMonth, journalEntries, type JournalEntry } from '$lib/journals/journalIndex';
     import { NO_TAGS, type TagsByDocument } from '$lib/tags/documentTags';
     import WorkspaceShell from '$lib/components/WorkspaceShell.svelte';
+    import { viewport } from '$lib/utils/viewport.svelte';
+    import { goto } from '$app/navigation';
+    import { resolve } from '$app/paths';
+    import PageHead from '$lib/components/PageHead.svelte';
     import TagPill from '$lib/components/TagPill.svelte';
     import Icon from '$lib/components/Icon.svelte';
 
@@ -63,6 +69,24 @@
         groupByMonth(hideEmpty ? entries.filter((e: JournalEntry) => e.hasContent) : entries),
     );
 
+    // What each day opens with, beside its date in the list, so a day says
+    // something more than which one it is. Asked again when anything changes.
+    let previews = $state<Map<string, string>>(new Map());
+    $effect(() => {
+        if (view !== 'list') return;
+        const ids = entries.filter((e: JournalEntry) => e.hasContent).map((e) => e.id);
+        void $indexRevision;
+        let live = true;
+        loadPreviews(ids)
+            .then((loaded) => {
+                if (live) previews = loaded;
+            })
+            .catch((error) => console.warn('[journals] could not read previews:', error));
+        return () => {
+            live = false;
+        };
+    });
+
     // Held in state rather than read at render time, so a page left open
     // overnight stops calling yesterday's entry "Today".
     let today = $state(new Date());
@@ -93,7 +117,13 @@
 
     // List, Month or Year. Pinching in on a touch screen, or Ctrl and scroll
     // with a pointer, moves out a step; spreading the fingers moves back in.
-    let view = $state<JournalView>('list');
+    // ?view=year (or month) opens on that view: the tablet's calendar
+    // pinched in on asks for the year.
+    const asked = page.url.searchParams.get('view');
+    // A phone opens on the year, as the design's phone Journals does.
+    let view = $state<JournalView>(
+        asked === 'year' || asked === 'month' ? asked : viewport.phone ? 'year' : 'list',
+    );
 
     // The month the Month view shows, and the year the Year view and the strip
     // show. They follow the month and year of whatever was last picked.
@@ -170,6 +200,57 @@
         const first = week.find((c) => c.title !== null);
         return first?.title ? `Week of ${first.title}` : '';
     }
+
+    // ── On a phone ──
+    // The views in the order a phone lists them, the year first.
+    const VIEWS: [JournalView, string][] = [
+        ['list', 'List'],
+        ['month', 'Month'],
+        ['year', 'Year'],
+    ];
+    let views = $derived(
+        viewport.phone
+            ? ([
+                  ['year', 'Year'],
+                  ['month', 'Month'],
+                  ['list', 'Days'],
+              ] as [JournalView, string][])
+            : VIEWS,
+    );
+
+    // The month chosen in the year, shown in a card at the foot: a tap
+    // chooses a month, a second tap, or the card, opens it.
+    let chosenMonth = $state(new Date().getMonth());
+    let yearCount = $derived(entries.filter((e) => e.date.getFullYear() === year).length);
+    let chosenStats = $derived.by(() => {
+        const inMonth = entries.filter(
+            (e) => e.date.getFullYear() === year && e.date.getMonth() === chosenMonth,
+        );
+        return {
+            label: new Date(year, chosenMonth, 1).toLocaleDateString(undefined, { month: 'long' }),
+            days: inMonth.length,
+            open: inMonth.filter((e) => e.openTodoCount > 0).length,
+        };
+    });
+
+    let monthLine = $derived(
+        plural(chosenStats.days, 'day with a journal', 'days with a journal') +
+            (chosenStats.open > 0 ? ` · ${chosenStats.open} with open todos` : ''),
+    );
+
+    function pickMonth(month: number) {
+        if (viewport.phone && chosenMonth !== month) chosenMonth = month;
+        else openMonth(month);
+    }
+
+    function plural(n: number, one: string, many: string) {
+        return `${n} ${n === 1 ? one : many}`;
+    }
+
+    let journalsSummary = $derived(
+        `${entries.length} ${entries.length === 1 ? 'day with a journal' : 'days with a journal'}` +
+            (written < entries.length ? ` · ${written} written in` : ''),
+    );
 </script>
 
 {#snippet tagsOf(names: string[])}
@@ -196,43 +277,53 @@
     {/if}
 {/snippet}
 
-<WorkspaceShell title="Journals">
-    <div class="journals page-body" use:pinch={(d) => zoom(d === 'in')} onwheel={handleWheel}>
-        <div class="page-bar">
-            <p class="page-summary">
-                {entries.length}
-                {entries.length === 1
-                    ? 'day with a journal'
-                    : 'days with a journal'}{#if written < entries.length}{` · ${written} written in`}{/if}
-            </p>
-            <div class="page-actions">
-                {#if view === 'list' && written < entries.length}
-                    <label class="hide-empty">
-                        Hide empty days
-                        <button
-                            class="switch"
-                            class:on={hideEmpty}
-                            role="switch"
-                            aria-checked={hideEmpty}
-                            aria-label="Hide empty days"
-                            onclick={() => (hideEmpty = !hideEmpty)}
-                        ></button>
-                    </label>
-                {/if}
-                <div class="seg" role="tablist" aria-label="View">
-                    {#each [['list', 'List'], ['month', 'Month'], ['year', 'Year']] as [id, label] (id)}
-                        <button
-                            role="tab"
-                            aria-selected={view === id}
-                            class:on={view === id}
-                            onclick={() => (view = id as JournalView)}>{label}</button
-                        >
-                    {/each}
-                </div>
-                <button class="btn" onclick={goToToday}>Today</button>
-            </div>
-        </div>
+<!-- A phone's bar: back to today, the page's name, and Search. -->
+{#snippet backToToday()}
+    <button class="m-btn" onclick={goToToday} aria-label="Back to today">
+        <Icon name="chevron-left" size={24} />
+    </button>
+{/snippet}
 
+{#snippet phoneBar()}
+    <span class="phone-name">Journals</span>
+    <button class="m-btn" onclick={() => goto(resolve('/search'))} aria-label="Search journals">
+        <Icon name="search" size={22} />
+    </button>
+{/snippet}
+
+<WorkspaceShell title="Journals" headless phoneLead={backToToday} {phoneBar}>
+    <!-- On a phone the year says its own count. -->
+    <PageHead title="Journals" sub={viewport.phone && view === 'year' ? '' : journalsSummary}>
+        {#snippet tools()}
+            {#if view === 'list' && written < entries.length}
+                <label class="hide-empty">
+                    Hide empty days
+                    <button
+                        class="switch"
+                        class:on={hideEmpty}
+                        role="switch"
+                        aria-checked={hideEmpty}
+                        aria-label="Hide empty days"
+                        onclick={() => (hideEmpty = !hideEmpty)}
+                    ></button>
+                </label>
+            {/if}
+            <div class="seg" role="tablist" aria-label="View">
+                {#each views as [id, label] (id)}
+                    <button
+                        role="tab"
+                        aria-selected={view === id}
+                        class:on={view === id}
+                        onclick={() => (view = id)}>{label}</button
+                    >
+                {/each}
+            </div>
+            {#if !viewport.phone}
+                <button class="btn" onclick={goToToday}>Today</button>
+            {/if}
+        {/snippet}
+    </PageHead>
+    <div class="journals page-body" use:pinch={(d) => zoom(d === 'in')} onwheel={handleWheel}>
         {#if entries.length === 0}
             <p class="note">
                 No journal yet. Pick a day in the calendar, or start writing in today's entry, and
@@ -313,7 +404,17 @@
                                                   })}</span
                                         >
                                     </button>
-                                    <span class="day-tags">{@render tagsOf(entry.tags)}</span>
+                                    <span class="day-tags">
+                                        {#if previews.get(entry.id)}
+                                            <button
+                                                class="preview"
+                                                tabindex="-1"
+                                                onclick={() => open(entry)}
+                                                >{previews.get(entry.id)}</button
+                                            >
+                                        {/if}
+                                        {@render tagsOf(entry.tags)}
+                                    </span>
                                     <span class="day-status">{@render statusOf(entry)}</span>
                                 </li>
                             {/if}
@@ -371,6 +472,11 @@
             <section class="year-view" aria-label={String(year)}>
                 <div class="view-head">
                     <h2>{year}</h2>
+                    {#if viewport.phone}
+                        <span class="year-count"
+                            >{plural(yearCount, 'day with a journal', 'days with a journal')}</span
+                        >
+                    {/if}
                     <button class="step" onclick={() => stepYear(-1)} aria-label="Previous year">
                         <Icon name="chevron-left" />
                     </button>
@@ -383,8 +489,11 @@
                         <button
                             class="mini"
                             class:current={m.current}
-                            onclick={() => openMonth(m.month)}
-                            aria-label="Open {m.label}"
+                            class:chosen={viewport.phone && m.month === chosenMonth}
+                            onclick={() => pickMonth(m.month)}
+                            aria-label={viewport.phone && m.month !== chosenMonth
+                                ? `Choose ${m.label}`
+                                : `Open ${m.label}`}
                         >
                             <span class="mini-name">{m.label}</span>
                             <span class="mini-grid">
@@ -405,6 +514,15 @@
                         >Spread two fingers</span
                     > to zoom in. Pick a month to open it.
                 </p>
+                {#if viewport.phone}
+                    <button class="month-card" onclick={() => openMonth(chosenMonth)}>
+                        <span class="grow">
+                            <span class="lbl">{chosenStats.label}</span>
+                            <span class="desc">{monthLine}</span>
+                        </span>
+                        <Icon name="chevron-right" />
+                    </button>
+                {/if}
             </section>
         {/if}
     </div>
@@ -430,68 +548,6 @@
         color: var(--text-secondary);
         cursor: pointer;
         margin-right: 4px;
-    }
-
-    .switch {
-        position: relative;
-        width: 36px;
-        height: 22px;
-        flex-shrink: 0;
-        padding: 0;
-        border: none;
-        border-radius: 999px;
-        background: var(--control-line);
-        cursor: pointer;
-    }
-
-    .switch::after {
-        content: '';
-        position: absolute;
-        top: 3px;
-        left: 3px;
-        width: 16px;
-        height: 16px;
-        border-radius: 50%;
-        background: #fff;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-        transition: left 0.15s;
-    }
-
-    .switch.on {
-        background: var(--btn-primary-bg);
-    }
-
-    .switch.on::after {
-        left: 17px;
-    }
-
-    .seg {
-        display: inline-flex;
-        gap: 2px;
-        padding: 2px;
-        border-radius: 10px;
-        background: var(--code-bg);
-        box-shadow: inset 0 0 0 1px var(--border-color);
-    }
-
-    .seg button {
-        height: 28px;
-        padding: 0 12px;
-        border: none;
-        border-radius: var(--radius-md);
-        background: none;
-        color: var(--text-secondary);
-        font-size: 13px;
-        font-weight: 550;
-        cursor: pointer;
-    }
-
-    .seg button.on {
-        background: var(--bg-raised);
-        color: var(--text-primary);
-        box-shadow:
-            0 0 0 1px var(--border-color),
-            0 1px 2px rgba(0, 0, 0, 0.07);
     }
 
     /* ── The year strip ── */
@@ -686,6 +742,29 @@
         gap: 6px;
         min-width: 0;
         overflow: hidden;
+    }
+
+    .day-tags > :global(*) {
+        flex-shrink: 0;
+    }
+
+    /* The day's opening words, giving way to its tags when there is not
+       room for both. Not a stop for Tab: the day's number opens it too. */
+    .day-tags > .preview {
+        flex: 0 1 auto;
+        min-width: 0;
+        margin-right: 4px;
+        padding: 0;
+        border: none;
+        background: none;
+        color: var(--text-primary);
+        font: inherit;
+        font-size: 14px;
+        text-align: left;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        cursor: pointer;
     }
 
     .more {
@@ -926,13 +1005,9 @@
     }
 
     /* A tablet still has room for the strip; a phone has the Year view. */
-    @media (max-width: 700px) {
+    @media (max-width: 699px) {
         .strip-card {
             display: none;
-        }
-
-        .page-actions {
-            width: 100%;
         }
 
         .seg {
@@ -984,5 +1059,47 @@
             width: 7px;
             height: 7px;
         }
+    }
+
+    /* ── A phone ── */
+    .phone-name {
+        flex: 1;
+        text-align: center;
+        font-size: 16px;
+        font-weight: 600;
+    }
+
+    .year-count {
+        font-size: 13px;
+        color: var(--text-muted);
+    }
+
+    .mini.chosen {
+        background: var(--accent-bg);
+        box-shadow: inset 0 0 0 1px var(--accent-color);
+    }
+
+    .month-card {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        margin-top: 16px;
+        padding: 12px 16px;
+        border: none;
+        border-radius: var(--radius-lg);
+        background: var(--bg-raised);
+        box-shadow: var(--shadow-pop);
+        color: var(--text-primary);
+        text-align: left;
+    }
+
+    .month-card .grow {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .month-card :global(.icon) {
+        color: var(--text-muted);
     }
 </style>

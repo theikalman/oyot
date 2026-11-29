@@ -1,67 +1,40 @@
 <script lang="ts">
     import { toasts, type Toast } from '$lib/services/toast';
+    import Icon, { type IconName } from './Icon.svelte';
 
-    let activeToasts = $derived($toasts);
+    // The design's toast: a dark pill at the foot of the page, the words and,
+    // where there is one, what can be done about them, such as Undo. Centred
+    // over the page rather than tucked in a corner, and above a phone's tab
+    // bar.
 
-    // The colour scheme's, so a toast matches the rest of the page.
-    function getTypeStyles(type: Toast['type']): { bg: string; border: string; text: string } {
-        switch (type) {
-            case 'success':
-                return { bg: 'var(--ok-bg)', border: 'var(--status-ok)', text: 'var(--ok-text)' };
-            case 'error':
-                return {
-                    bg: 'var(--error-bg)',
-                    border: 'var(--status-error)',
-                    text: 'var(--error-text)',
-                };
-            case 'warning':
-                return {
-                    bg: 'var(--warn-bg)',
-                    border: 'var(--status-pending)',
-                    text: 'var(--warn-text)',
-                };
-            case 'info':
-            default:
-                return {
-                    bg: 'var(--info-bg)',
-                    border: 'var(--accent-color)',
-                    text: 'var(--info-text)',
-                };
-        }
-    }
-
-    function handleClose(id: string) {
-        toasts.remove(id);
-    }
+    const ICONS: Record<Toast['type'], IconName> = {
+        success: 'check',
+        error: 'x',
+        warning: 'info',
+        info: 'info',
+    };
 </script>
 
-{#if activeToasts.length > 0}
+{#if $toasts.length > 0}
     <div class="toast-container">
-        {#each activeToasts as toast (toast.id)}
-            {@const styles = getTypeStyles(toast.type)}
+        {#each $toasts as toast (toast.id)}
             <div
-                class="toast"
-                style="background-color: {styles.bg}; border-color: {styles.border}; color: {styles.text};"
-                role="alert"
+                class="toast {toast.type}"
+                role={toast.type === 'error' || toast.type === 'warning' ? 'alert' : 'status'}
             >
-                <span class="toast-icon">
-                    {#if toast.type === 'success'}
-                        ✓
-                    {:else if toast.type === 'error'}
-                        ✕
-                    {:else if toast.type === 'warning'}
-                        ⚠
-                    {:else}
-                        ℹ
-                    {/if}
-                </span>
+                <span class="toast-icon"><Icon name={ICONS[toast.type]} size={16} /></span>
                 <span class="toast-message">{toast.message}</span>
+                {#if toast.action}
+                    <button class="toast-action" onclick={() => toasts.act(toast)}>
+                        {toast.action.label}
+                    </button>
+                {/if}
                 <button
                     class="toast-close"
-                    onclick={() => handleClose(toast.id)}
+                    onclick={() => toasts.remove(toast.id)}
                     aria-label="Close notification"
                 >
-                    ×
+                    <Icon name="x" size={14} />
                 </button>
             </div>
         {/each}
@@ -71,67 +44,99 @@
 <style>
     .toast-container {
         position: fixed;
-        bottom: calc(24px + var(--safe-bottom));
-        right: calc(24px + var(--safe-right));
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
+        left: 50%;
+        bottom: calc(28px + var(--safe-bottom));
+        transform: translateX(-50%);
         z-index: 9999;
+        display: flex;
+        flex-direction: column-reverse;
+        align-items: center;
+        gap: 8px;
+        width: max-content;
+        max-width: calc(100vw - 32px);
         pointer-events: none;
+    }
+
+    /* Above the tab bar, which floats over the foot of a phone's page. */
+    @media (max-width: 699px) {
+        .toast-container {
+            bottom: calc(var(--safe-bottom) + 92px);
+        }
     }
 
     .toast {
         display: flex;
         align-items: center;
         gap: 10px;
-        padding: 12px 16px;
-        border: 1px solid;
-        border-radius: 8px;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-        font-size: 14px;
+        min-height: 44px;
+        max-width: 520px;
+        padding: 6px 6px 6px 14px;
+        border-radius: var(--radius-lg);
+        background: var(--tip-bg);
+        color: var(--tip-text);
+        font-size: 13.5px;
         font-weight: 500;
-        min-width: 280px;
-        max-width: 400px;
+        line-height: 19px;
+        box-shadow: 0 14px 34px -10px rgba(0, 0, 0, 0.45);
         pointer-events: all;
-        animation: slideIn 0.2s ease-out;
+        animation: rise 0.18s ease-out;
     }
 
-    @keyframes slideIn {
+    @keyframes rise {
         from {
-            transform: translateX(100%);
+            transform: translateY(8px);
             opacity: 0;
         }
-        to {
-            transform: translateX(0);
-            opacity: 1;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .toast {
+            animation: none;
         }
     }
 
     .toast-icon {
-        font-size: 16px;
+        display: grid;
         flex-shrink: 0;
+        opacity: 0.8;
     }
 
     .toast-message {
         flex: 1;
+        min-width: 0;
+        padding: 6px 0;
+    }
+
+    .toast-action,
+    .toast-close {
+        flex-shrink: 0;
+        height: 32px;
+        border: none;
+        border-radius: var(--radius-md);
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+    }
+
+    .toast-action {
+        padding: 0 10px;
+        font-size: 13.5px;
+        font-weight: 600;
+        text-decoration: underline;
+        text-underline-offset: 3px;
     }
 
     .toast-close {
-        background: none;
-        border: none;
-        font-size: 18px;
-        cursor: pointer;
-        opacity: 0.6;
-        padding: 0 4px;
-        line-height: 1;
-        flex-shrink: 0;
+        width: 32px;
+        display: grid;
+        place-items: center;
+        padding: 0;
+        opacity: 0.65;
     }
 
+    .toast-action:hover,
     .toast-close:hover {
+        background: color-mix(in srgb, currentColor 12%, transparent);
         opacity: 1;
-    }
-
-    :global([data-theme='dark']) .toast {
-        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
     }
 </style>

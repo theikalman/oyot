@@ -7,9 +7,14 @@
     // cuts it short again.
     interface Props {
         title: string;
+        /**
+         * After a breadcrumb, at the breadcrumb's size: the page's own title
+         * is then in the page, large, and this only says where you are.
+         */
+        quiet?: boolean;
     }
 
-    let { title }: Props = $props();
+    let { title, quiet = false }: Props = $props();
 
     let text = $state<HTMLSpanElement | null>(null);
     let toggle = $state<HTMLButtonElement | null>(null);
@@ -71,7 +76,9 @@
     <span class="title-text" bind:this={text}>{title}</span>
 {/snippet}
 
-<h1 class="page-title" class:expanded>
+<!-- Quiet, it says where the page is, and the page's own heading is in the
+     page: one h1, not two. -->
+<svelte:element this={quiet ? 'p' : 'h1'} class="page-title" class:expanded class:quiet>
     {#if truncated || expanded}
         <button
             bind:this={toggle}
@@ -85,7 +92,7 @@
     {:else}
         {@render titleText()}
     {/if}
-</h1>
+</svelte:element>
 
 <style>
     /* 32px lines, the height of everything else in the header, so the
@@ -99,6 +106,12 @@
         font-weight: 650;
         letter-spacing: -0.02em;
         color: var(--text-primary);
+    }
+
+    .page-title.quiet {
+        font-size: 13.5px;
+        font-weight: 550;
+        letter-spacing: 0;
     }
 
     .title-text {
@@ -123,7 +136,7 @@
 
     /* Phones and tablets, and a window as narrow as one, which is when the
        sidebar gets out of the way by itself too. */
-    @media (max-width: 768px), (pointer: coarse) {
+    @media (max-width: 699px), (pointer: coarse) {
         .page-title:not(.expanded) .title-text {
             overflow: hidden;
             white-space: nowrap;

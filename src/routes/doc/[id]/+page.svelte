@@ -11,6 +11,8 @@
     import WorkspaceShell from '$lib/components/WorkspaceShell.svelte';
     import PinToggle from '$lib/components/PinToggle.svelte';
     import Icon from '$lib/components/Icon.svelte';
+    import { tip } from '$lib/tooltip/tip';
+    import { openEditor } from '$lib/editor/openEditor.svelte';
     import { swipe } from '$lib/gestures/swipe';
     import { openJournal } from '$lib/services/journals';
     import { toasts } from '$lib/services/toast';
@@ -29,6 +31,19 @@
     import { viewport } from '$lib/utils/viewport.svelte';
     import PhoneSyncDot from '$lib/components/PhoneSyncDot.svelte';
     import WeekStrip from '$lib/components/WeekStrip.svelte';
+    import RenameNoteDialog from '$lib/components/RenameNoteDialog.svelte';
+    import DeleteNoteDialog from '$lib/components/DeleteNoteDialog.svelte';
+    import { resolve } from '$app/paths';
+    import { menu } from '$lib/menu/menu.svelte';
+    import { documentMenu } from '$lib/menu/documentMenu';
+    import { editedAgo } from '$lib/notes/noteIndex';
+    import { outlinePanel } from '$lib/editor/outlinePanel.svelte';
+    import OutlinePanel from '$lib/editor/OutlinePanel.svelte';
+    import JournalCalendar from '$lib/components/JournalCalendar.svelte';
+    import NotesList from '$lib/notes/NotesList.svelte';
+    import { goto } from '$app/navigation';
+    import { appCommands } from '$lib/switcher/appCommands.svelte';
+    import type { DocumentSummary } from '$lib/types';
 
     let activeDocument = $derived($currentDocument);
 
@@ -144,9 +159,10 @@
         summary ? Math.max(summary.todo_count - summary.completed_todo_count, 0) : 0,
     );
 
+    // For the count in the document's head, at every size.
     let tags = $state<TagsByDocument>(NO_TAGS);
     $effect(() => {
-        if (!phoneJournal) return;
+        if (!activeDocument) return;
         void $indexRevision;
         let live = true;
         void loadTagsByDocument().then((loaded) => {
@@ -167,6 +183,102 @@
             : long;
     });
 
+    // "Edited 2 minutes ago", counted on as the minutes pass.
+    let now = $state(new Date());
+    $effect(() => {
+        const timer = setInterval(() => (now = new Date()), 30_000);
+        return () => clearInterval(timer);
+    });
+    let edited = $derived(summary ? editedAgo(summary.updated_at, now) : '');
+
+    // A note's head is in the page at every size but a phone's, whose bar
+    // already names it; a journal's day heads it everywhere.
+    let showHead = $derived(journalDate !== null || !viewport.phone);
+
+    // A phone's Undo and Redo, on the bar while writing: the editor's own,
+    // greyed when there is nothing to step to. Read after every change, a
+    // microtask late, as the toolbar reads them (the redo stack is filled
+    // only once an undo has been announced).
+    let canUndo = $state(false);
+    let canRedo = $state(false);
+    $effect(() => {
+        const ed = openEditor.editor;
+        if (!ed) return;
+        const read = () =>
+            queueMicrotask(() => {
+                if (ed.isDestroyed) return;
+                canUndo = ed.can().undo();
+                canRedo = ed.can().redo();
+            });
+        read();
+        ed.on('transaction', read);
+        return () => {
+            ed.off('transaction', read);
+        };
+    });
+    const history = {
+        get canUndo() {
+            return canUndo;
+        },
+        get canRedo() {
+            return canRedo;
+        },
+        undo: () => canUndo && openEditor.editor?.chain().focus().undo().run(),
+        redo: () => canRedo && openEditor.editor?.chain().focus().redo().run(),
+    };
+
+    // A tip the first times a journal is read on a phone, until a swipe
+    // between days has been made, or the tip tapped away. Kept on this
+    // device: it is about this phone's hands.
+    const TIP_KEY = 'oyot:swipe-tip-seen';
+    let tipSeen = $state(
+        (() => {
+            try {
+                return localStorage.getItem(TIP_KEY) === 'true';
+            } catch {
+                return false;
+            }
+        })(),
+    );
+    const swipeTip = {
+        learned() {
+            if (tipSeen) return;
+            tipSeen = true;
+            try {
+                localStorage.setItem(TIP_KEY, 'true');
+            } catch {
+                // Shown again next time, which is harmless.
+            }
+        },
+    };
+
+    // The header's More: what can be done to the open document.
+    let renaming = $state<DocumentSummary | null>(null);
+    let deleting = $state<DocumentSummary | null>(null);
+    function showMore(button: HTMLElement) {
+        if (!summary) return;
+        menu.toggle(
+            button,
+            documentMenu(summary, {
+                open: false,
+                onRename: (doc) => (renaming = doc),
+                onDelete: (doc) => (deleting = doc),
+            }),
+            summary.title,
+        );
+    }
+    let moreButton = $state<HTMLButtonElement | null>(null);
+
+    // The outline beside the page, where the window has room for it. On a
+    // tablet, beside a journal, it is the month and the day's sections.
+    let outlineShown = $derived(viewport.wide && outlinePanel.shown);
+    let tabletPanel = $derived(viewport.tablet && journalDate !== null);
+
+    function openYear() {
+        // eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved, with a query added
+        void goto(`${resolve('/journals')}?view=year`);
+    }
+
     async function pickDay(title: string) {
         try {
             await openJournal(title);
@@ -180,14 +292,21 @@
         editingId = editing ? null : (activeDocument?.id ?? null);
     }
 
+    // The quick switcher's > for the open document.
+    $effect(() => {
+        if (view !== 'editor') return;
+        return appCommands.register({
+            id: 'edit',
+            label: editing ? 'Stop editing and read' : 'Edit this page',
+            icon: editing ? 'read' : 'edit',
+            shortcut: 'edit',
+            run: toggleEditing,
+        });
+    });
+
     // The Edit button's shortcut, taken wherever focus is on the page, so it
     // works from the document while editing and from nowhere in particular
     // while reading, when the document cannot take focus.
-    function withKeys(label: string, id: string): string {
-        const keys = customShortcuts.labelFor(id);
-        return keys ? `${label} (${keys})` : label;
-    }
-
     function handleKeydown(event: KeyboardEvent) {
         if (view !== 'editor' || !customShortcuts.matches('edit', event)) return;
         event.preventDefault();
@@ -197,105 +316,226 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-{#snippet journalHead()}
-    <header class="phone-head">
+{#snippet docHead()}
+    <header class="doc-head" class:phone={viewport.phone} class:writing={viewport.phone && editing}>
         <div class="eyebrow">
-            {#if isToday}<span class="badge accent">Today</span>{/if}
-            {#if journalDate}<span>Week {isoWeek(journalDate)}</span>{/if}
+            {#if journalDate}
+                {#if isToday}<span class="badge accent">Today</span>{/if}
+                <span>Week {isoWeek(journalDate)}</span>
+            {:else}
+                <span class="badge">Note</span>
+                {#if activeDocument?.pinned}<span>Pinned</span>{/if}
+            {/if}
         </div>
-        <h1>{dayHeading}</h1>
+        <h1>{journalDate ? dayHeading : activeDocument?.title}</h1>
         <div class="meta">
             {#if openTodos > 0}<span class="badge todo">{openTodos} open</span>{/if}
             {#if tagCount > 0}<span class="badge">{tagCount} {tagCount === 1 ? 'tag' : 'tags'}</span
                 >{/if}
+            {#if !viewport.phone && edited}
+                <span class="edited">{editing ? 'Writing' : edited}</span>
+            {/if}
         </div>
     </header>
 {/snippet}
 
-<WorkspaceShell title={heading}>
+<!-- While writing on a phone, Undo and Redo take the menu's place:
+     the drawer is not what is wanted with the keyboard up. -->
+{#snippet writingLead()}
+    <button
+        class="m-btn"
+        onclick={() => history.undo()}
+        aria-label="Undo"
+        aria-disabled={!history.canUndo || undefined}
+        onmousedown={(e) => e.preventDefault()}><Icon name="undo" size={22} /></button
+    >
+    <button
+        class="m-btn"
+        onclick={() => history.redo()}
+        aria-label="Redo"
+        aria-disabled={!history.canRedo || undefined}
+        onmousedown={(e) => e.preventDefault()}><Icon name="redo" size={22} /></button
+    >
+{/snippet}
+
+<!-- A tablet's month beside the journal, sized for a finger. Pinching in
+     on it opens the year on Journals. -->
+{#snippet monthBeside()}
+    <JournalCalendar
+        {journals}
+        currentJournalTitle={activeDocument?.title ?? null}
+        today={new Date()}
+        onPick={pickDay}
+        touch
+        onPinchIn={openYear}
+    />
+{/snippet}
+
+<!-- On a tablet, a note is read beside the list of notes, which marks it:
+     the URL still says which note is open (ADR 0015, ADR 0047). -->
+{#snippet notesColumn()}
+    <NotesList selected={activeDocument?.id ?? null} />
+{/snippet}
+
+<WorkspaceShell
+    split={viewport.tablet && activeDocument?.doc_type === 'note' ? notesColumn : undefined}
+    phoneLead={viewport.phone && editing ? writingLead : undefined}
+    title={heading}
+    crumb={journalDate
+        ? { label: 'Journals', href: resolve('/journals') }
+        : activeDocument?.doc_type === 'note'
+          ? { label: 'Notes', href: resolve('/notes') }
+          : null}
+>
     {#snippet phoneBar()}
-        {#if journalDate}
-            <button
-                class="month-btn"
-                onclick={() => (monthOpen = !monthOpen)}
-                aria-expanded={monthOpen}
+        {#if view === 'editor' && editing}
+            <span
+                class="saved middle"
+                class:failed={openEditor.saveState === 'failed'}
+                role="status"
             >
-                {monthLabel(journalDate)}
-                <span class="chev" class:up={monthOpen}><Icon name="chevron-down" size={16} /></span
-                >
-            </button>
+                {#if openEditor.saveState === 'saving'}
+                    Saving...
+                {:else if openEditor.saveState === 'failed'}
+                    Not saved
+                {:else}
+                    <Icon name="check" size={14} />Saved
+                {/if}
+            </span>
+            <button class="m-pill" onclick={toggleEditing}>Done</button>
         {:else}
-            <span class="phone-title">{activeDocument?.title ?? ''}</span>
-            {#if activeDocument?.doc_type === 'note'}
-                <PinToggle docId={activeDocument.id} pinned={activeDocument.pinned} />
-            {/if}
-        {/if}
-        <PhoneSyncDot />
-        {#if view === 'editor'}
-            {#if editing}
-                <span class="saved"><Icon name="check" size={14} />Saved</span>
-                <button class="m-pill" onclick={toggleEditing}>Done</button>
+            {#if journalDate}
+                <button
+                    class="month-btn"
+                    onclick={() => (monthOpen = !monthOpen)}
+                    aria-expanded={monthOpen}
+                >
+                    {monthLabel(journalDate)}
+                    <span class="chev" class:up={monthOpen}
+                        ><Icon name="chevron-down" size={16} /></span
+                    >
+                </button>
             {:else}
+                <span class="phone-title">{activeDocument?.title ?? ''}</span>
+                {#if activeDocument?.doc_type === 'note'}
+                    <PinToggle docId={activeDocument.id} pinned={activeDocument.pinned} />
+                {/if}
+            {/if}
+            <PhoneSyncDot />
+            {#if view === 'editor'}
                 <button class="m-btn" onclick={toggleEditing} aria-label="Edit">
                     <Icon name="edit" size={22} />
                 </button>
             {/if}
         {/if}
     {/snippet}
-    <!-- Reading a note is when deciding to keep it at hand usually happens.
-         Only a note: a journal is reached by its day, and nothing lists a
-         pinned journal. The pin is kept current on the open document by
-         every path that changes it, a peer's included. -->
-    {#snippet actions()}
-        {#if activeDocument?.doc_type === 'note'}
-            <PinToggle docId={activeDocument.id} pinned={activeDocument.pinned} />
-        {:else if journalDate}
-            {#if isToday}
-                <span class="badge accent">Today</span>
-            {/if}
+    <!-- The day arrows, before the breadcrumb: what the day before and
+         day after keys do. -->
+    {#snippet lead()}
+        {#if journalDate}
             <button
                 class="day-step"
                 onclick={() => stepDay(-1)}
-                title={withKeys('The day before', 'previousDay')}
+                use:tip={{ label: 'The day before', shortcut: 'previousDay' }}
                 aria-label="The day before"><Icon name="chevron-left" /></button
             >
             <button
                 class="day-step"
                 onclick={() => stepDay(1)}
-                title={withKeys('The day after', 'nextDay')}
+                use:tip={{ label: 'The day after', shortcut: 'nextDay' }}
                 aria-label="The day after"><Icon name="chevron-right" /></button
             >
         {/if}
     {/snippet}
     {#snippet tools()}
         {#if view === 'editor'}
+            {#if editing}
+                <span class="saved" class:failed={openEditor.saveState === 'failed'} role="status">
+                    {#if openEditor.saveState === 'saving'}
+                        Saving...
+                    {:else if openEditor.saveState === 'failed'}
+                        Not saved
+                    {:else}
+                        <Icon name="check" size={14} />Saved
+                    {/if}
+                </span>
+            {/if}
             <EditToggle {editing} onToggle={toggleEditing} />
+            <!-- Reading a note is when deciding to keep it at hand usually
+                 happens. Only a note: a journal is reached by its day. The
+                 pin is kept current on the open document by every path that
+                 changes it, a peer's included. -->
+            {#if activeDocument?.doc_type === 'note'}
+                <PinToggle docId={activeDocument.id} pinned={activeDocument.pinned} />
+            {/if}
+            <button
+                class="day-step"
+                bind:this={moreButton}
+                onclick={(e) => showMore(e.currentTarget)}
+                use:tip={{ label: 'More' }}
+                aria-label="More"
+                aria-haspopup="menu"
+                aria-expanded={menu.isOpenAt(moreButton ?? undefined)}><Icon name="more" /></button
+            >
+            {#if viewport.wide}
+                <button
+                    class="day-step"
+                    class:on={outlinePanel.shown}
+                    onclick={() => outlinePanel.toggle()}
+                    use:tip={{ label: outlinePanel.shown ? 'Hide outline' : 'Show outline' }}
+                    aria-label="Outline"
+                    aria-pressed={outlinePanel.shown}><Icon name="panel-right" /></button
+                >
+            {/if}
         {/if}
     {/snippet}
     {#if view === 'editor'}
         <!-- On a touch screen, swiping a journal sideways while reading
              turns to the day before or after, as the arrows do. -->
-        <div
-            class="swipe-area"
-            use:swipe={{
-                // The week strip swipes its own weeks.
-                accept: (e) =>
-                    journalDate !== null &&
-                    !editing &&
-                    !(e.target instanceof Element && e.target.closest('.week-strip')),
-                onSwipe: (direction) => stepDay(direction === 'left' ? 1 : -1),
-            }}
-        >
-            {#if phoneJournal && journalDate}
-                <WeekStrip
-                    date={journalDate}
-                    today={new Date()}
-                    {journals}
-                    bind:expanded={monthOpen}
-                    onPick={pickDay}
+        <div class="doc-body">
+            <div
+                class="swipe-area"
+                use:swipe={{
+                    // The week strip swipes its own weeks.
+                    accept: (e) =>
+                        journalDate !== null &&
+                        !editing &&
+                        !(e.target instanceof Element && e.target.closest('.week-strip')),
+                    onSwipe: (direction) => {
+                        swipeTip.learned();
+                        void stepDay(direction === 'left' ? 1 : -1);
+                    },
+                }}
+            >
+                {#if phoneJournal && journalDate && !editing}
+                    <WeekStrip
+                        date={journalDate}
+                        today={new Date()}
+                        {journals}
+                        bind:expanded={monthOpen}
+                        onPick={pickDay}
+                    />
+                {/if}
+                <Editor
+                    {focusTodo}
+                    editable={editing}
+                    head={showHead ? docHead : undefined}
+                    backlinks={!outlineShown}
                 />
+            </div>
+            {#if outlineShown && activeDocument}
+                <OutlinePanel docId={activeDocument.id} />
+            {:else if tabletPanel && activeDocument}
+                <OutlinePanel docId={activeDocument.id} calendar={monthBeside} />
             {/if}
-            <Editor {focusTodo} editable={editing} head={phoneJournal ? journalHead : undefined} />
+            {#if viewport.phone && journalDate && !editing && !tipSeen}
+                <button class="swipe-tip" onclick={() => swipeTip.learned()}>
+                    <Icon name="chevron-left" size={16} />Swipe for the day before or after<Icon
+                        name="chevron-right"
+                        size={16}
+                    />
+                </button>
+            {/if}
         </div>
     {:else if view === 'gone'}
         <div class="empty-state">
@@ -307,6 +547,14 @@
         </div>
     {/if}
 </WorkspaceShell>
+
+{#if renaming}
+    <RenameNoteDialog doc={renaming} onClose={() => (renaming = null)} />
+{/if}
+
+{#if deleting}
+    <DeleteNoteDialog doc={deleting} onClose={() => (deleting = null)} />
+{/if}
 
 <style>
     .month-btn {
@@ -355,14 +603,25 @@
         color: var(--text-muted);
     }
 
+    /* In the middle of the bar, between Redo and Done. */
+    .saved.middle {
+        flex: 1;
+        justify-content: center;
+    }
+
     .saved :global(.icon) {
         color: var(--status-ok);
     }
 
-    /* The journal's day, at the head of the page on a phone. */
-    .phone-head {
+    .saved.failed {
+        color: var(--error-text);
+    }
+
+    /* The document's head, at the top of the page: what kind of page it
+       is, its title large, and how it stands. */
+    .doc-head {
         max-width: 680px;
-        margin: 0 auto 18px;
+        margin: 0 auto 26px;
     }
 
     .eyebrow {
@@ -374,16 +633,19 @@
         color: var(--text-muted);
     }
 
-    .phone-head h1 {
-        margin: 8px 0 10px;
-        font-size: 28px;
-        line-height: 34px;
-        font-weight: 680;
+    .doc-head h1 {
+        margin: 8px 0 12px;
+        font-size: 32px;
+        line-height: 40px;
+        font-weight: 650;
         letter-spacing: -0.028em;
+        overflow-wrap: anywhere;
     }
 
     .meta {
         display: flex;
+        align-items: center;
+        flex-wrap: wrap;
         gap: 6px;
     }
 
@@ -391,7 +653,49 @@
         display: none;
     }
 
+    .edited {
+        margin-left: 4px;
+        font-size: 12.5px;
+        color: var(--text-muted);
+    }
+
+    .doc-head.phone {
+        margin-bottom: 18px;
+    }
+
+    /* Writing on a phone: only the title, smaller, so the lines being
+       written have the room above the keyboard. */
+    .doc-head.writing {
+        margin-bottom: 14px;
+    }
+
+    .doc-head.writing .eyebrow,
+    .doc-head.writing .meta {
+        display: none;
+    }
+
+    .doc-head.writing h1 {
+        margin: 0;
+        font-size: 24px;
+        line-height: 30px;
+    }
+
+    .doc-head.phone:not(.writing) h1 {
+        margin: 8px 0 10px;
+        font-size: 28px;
+        line-height: 34px;
+        font-weight: 680;
+    }
+
+    /* The page, and the outline beside it on a wide window. */
+    .doc-body {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+    }
+
     .swipe-area {
+        min-width: 0;
         flex: 1;
         min-height: 0;
         display: flex;
@@ -411,8 +715,13 @@
         cursor: pointer;
     }
 
-    .day-step:hover {
+    .day-step:hover,
+    .day-step[aria-expanded='true'] {
         background: var(--bg-hover);
+        color: var(--text-primary);
+    }
+
+    .day-step.on {
         color: var(--text-primary);
     }
 
@@ -429,5 +738,41 @@
         align-items: center;
         justify-content: center;
         color: var(--text-muted);
+    }
+
+    /* Over the foot of the page, above the tab bar, until learned. */
+    .swipe-tip {
+        position: fixed;
+        z-index: 101;
+        left: 50%;
+        bottom: calc(var(--safe-bottom) + 96px);
+        transform: translateX(-50%);
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 36px;
+        padding: 0 14px;
+        border: none;
+        border-radius: 999px;
+        background: var(--tip-bg);
+        color: var(--tip-text);
+        font-size: 13px;
+        font-weight: 550;
+        white-space: nowrap;
+        box-shadow: 0 8px 20px -6px rgba(0, 0, 0, 0.35);
+        animation: tip-in 0.3s ease-out 0.6s backwards;
+    }
+
+    @keyframes tip-in {
+        from {
+            opacity: 0;
+            transform: translateX(-50%) translateY(6px);
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .swipe-tip {
+            animation: none;
+        }
     }
 </style>

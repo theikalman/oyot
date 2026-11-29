@@ -2,6 +2,9 @@
     import { openDocument, openTag } from '$lib/services/navigation';
     import { setPinned } from '$lib/services/documentActions';
     import { toasts } from '$lib/services/toast';
+    import { exportMarkdown } from '$lib/menu/documentMenu';
+    import { goto } from '$app/navigation';
+    import { resolve } from '$app/paths';
     import {
         editedLabel,
         nextNoteOrder,
@@ -50,6 +53,12 @@
             console.error('[notes] could not change the pin:', error);
             toasts.error(note.pinned ? 'Could not unpin this note' : 'Could not pin this note');
         }
+    }
+
+    // The Todos page, narrowed to this note's.
+    function showTodos(note: DocumentSummary) {
+        // eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved, with a query added
+        void goto(`${resolve('/todos')}?doc=${encodeURIComponent(note.id)}`);
     }
 
     function act(run: (note: DocumentSummary) => void, note: DocumentSummary) {
@@ -193,6 +202,14 @@
             </button>
         </div>
         <div class="more">
+            {#if note.todo_count > 0}
+                <button class="sa" onclick={() => act(showTodos, note)}>
+                    <Icon name="todos" size={20} />Show its todos
+                </button>
+            {/if}
+            <button class="sa" onclick={() => act((n) => void exportMarkdown(n), note)}>
+                <Icon name="download" size={20} />Export as Markdown
+            </button>
             <button class="sa danger" onclick={() => act(onDelete, note)}>
                 <Icon name="trash" size={20} />Delete note
             </button>
@@ -498,6 +515,18 @@
         background: none;
         color: var(--text-primary);
         font-size: 16px;
+    }
+
+    .sa + .sa {
+        box-shadow: 0 -1px 0 var(--border-color);
+    }
+
+    .sa :global(.icon) {
+        color: var(--text-secondary);
+    }
+
+    .sa.danger :global(.icon) {
+        color: var(--error-text);
     }
 
     .sa.danger {

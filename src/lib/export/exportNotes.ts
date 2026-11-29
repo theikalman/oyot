@@ -119,6 +119,39 @@ export async function exportAllNotes(): Promise<ExportSummary | null> {
     };
 }
 
+/**
+ * One note or journal, with its images, as an archive named after it: the
+ * same files the full export would hold for it, so the two read the same.
+ *
+ * Resolves to null when the user cancels the save dialog. A link to another
+ * note keeps its words, as there is no file for it to point to.
+ */
+export async function exportOneNote(doc: DocumentSummary): Promise<ExportSummary | null> {
+    const available = await invoke<{ hash: string; filename: string }[]>('list_export_attachments');
+    const attachmentFiles = new Map(available.map((entry) => [entry.hash, entry.filename]));
+    const noteNames = assignNoteNames([{ id: doc.id, title: doc.title }]);
+    const name = noteNames.get(doc.id);
+    if (!name) throw new Error('This note has no name to export under.');
+
+    const rendered = await renderOne(doc, noteNames, attachmentFiles);
+    if (rendered.failed) throw new Error('This note could not be read.');
+
+    const result = await invoke<RawExportResult | null>('export_notes', {
+        notes: [{ name, markdown: rendered.markdown, updatedAt: doc.updated_at }],
+        attachments: [...new Set(rendered.attachments)],
+        archiveName: name.replace(/\.md$/, '.zip'),
+    });
+    if (!result) return null;
+
+    return {
+        path: result.path,
+        noteCount: result.note_count,
+        attachmentCount: result.attachment_count,
+        missingAttachmentCount: new Set(rendered.missing).size,
+        failedTitles: [],
+    };
+}
+
 interface RenderedNote {
     markdown: string;
     /** Hashes whose bytes are in the archive. */

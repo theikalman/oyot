@@ -40,6 +40,10 @@
     ]);
 </script>
 
+<!-- The page fades into the sheet under the bar, so the last lines go
+     quietly behind it rather than being cut by it. Lets touches through. -->
+<div class="fade" aria-hidden="true"></div>
+
 <nav class="tab-bar" aria-label="Main">
     {#each tabs as tab (tab.label)}
         <button
@@ -78,8 +82,20 @@
 
     /* Out of the way while writing, when the formatting bar sits above the
        keyboard where this would be. */
-    :global(body:has(.toolbar)) .tab-bar {
+    :global(body:has(.toolbar)) .tab-bar,
+    :global(body:has(.toolbar)) .fade {
         display: none;
+    }
+
+    .fade {
+        position: fixed;
+        z-index: 99;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: calc(var(--safe-bottom) + 120px);
+        background: linear-gradient(to bottom, transparent, var(--bg-primary) 60%);
+        pointer-events: none;
     }
 
     .tab {

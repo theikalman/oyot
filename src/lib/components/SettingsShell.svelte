@@ -15,10 +15,14 @@
     import { resolve } from '$app/paths';
     import { page } from '$app/state';
     import { APP_VERSION } from '$lib/version';
-    import { pairedDevices, connectedPeers } from '$lib/stores/sync';
+    import { onMount } from 'svelte';
+    import { pairedDevices, connectedPeers, identity } from '$lib/stores/sync';
+    import { backupHealth } from '$lib/backup/health.svelte';
+    import { openHelp } from '$lib/services/navigation';
+    import { tip } from '$lib/tooltip/tip';
     import Icon, { type IconName } from './Icon.svelte';
     import SidebarSyncRow from './SidebarSyncRow.svelte';
-    import { isSmallScreen } from './Sidebar.svelte';
+    import { viewport } from '$lib/utils/viewport.svelte';
     import { pullToRefresh, PULL_THRESHOLD } from '$lib/gestures/pullToRefresh';
 
     // Settings in the same shell as the rest of the app: the sidebar swaps to
@@ -38,6 +42,8 @@
          */
         onPull?: () => Promise<void>;
         pullLabel?: string;
+        /** Beside the title on a wider screen, such as a field to find with. */
+        aside?: Snippet;
         children: Snippet;
     }
 
@@ -48,6 +54,7 @@
         phoneDescription,
         onPull,
         pullLabel = 'Checking',
+        aside,
         children,
     }: Props = $props();
 
@@ -90,17 +97,16 @@
     ] as const satisfies readonly { path: string; label: string; icon: IconName }[];
 
     let here = $derived(page.url.pathname);
-    let small = $state(isSmallScreen());
-    $effect(() => {
-        const mq = window.matchMedia('(max-width: 768px)');
-        const onChange = (e: MediaQueryListEvent) => (small = e.matches);
-        mq.addEventListener('change', onChange);
-        return () => mq.removeEventListener('change', onChange);
-    });
+    let small = $derived(viewport.phone);
 
     let syncCount = $derived(
         $pairedDevices.length > 0 ? `${$connectedPeers.length} of ${$pairedDevices.length}` : '',
     );
+
+    // The Backup section's dot, kept up to date while Settings is open.
+    onMount(() => backupHealth.watch());
+
+    let deviceName = $derived($identity?.display_name ?? '');
 
     function leave() {
         // eslint-disable-next-line svelte/no-navigation-without-resolve -- a path the app was on, already resolved
@@ -137,6 +143,7 @@
             </div>
             <div class="nav-title">
                 <h1>Settings</h1>
+                {#if deviceName}<p class="nav-sub">On {deviceName}</p>{/if}
             </div>
             <nav class="nav">
                 {#each SECTIONS as section (section.path)}
@@ -150,6 +157,13 @@
                         <span class="nav-label">{section.label}</span>
                         {#if section.path === '/settings/sync' && syncCount}
                             <span class="nav-count">{syncCount}</span>
+                        {:else if section.path === '/settings/backup' && backupHealth.warn}
+                            <span
+                                class="nav-dot"
+                                role="img"
+                                aria-label="Needs attention"
+                                use:tip={{ label: backupHealth.summary }}
+                            ></span>
                         {:else if section.path === '/settings/about'}
                             <span class="nav-count">{APP_VERSION.replace(/-.*$/, '')}</span>
                         {/if}
@@ -158,6 +172,21 @@
             </nav>
             <div class="nav-foot">
                 <SidebarSyncRow />
+                <div class="foot-tools">
+                    <button
+                        class="foot-btn"
+                        onclick={() => void openHelp()}
+                        use:tip={{ label: 'Help and keyboard shortcuts', shortcut: 'help' }}
+                        aria-label="Help"
+                    >
+                        <Icon name="help" />
+                    </button>
+                    <a
+                        class="ver"
+                        href={resolve('/settings/about')}
+                        use:tip={{ label: "About Oyot and what's new" }}>v{APP_VERSION}</a
+                    >
+                </div>
             </div>
         </aside>
     {/if}
@@ -173,7 +202,11 @@
             </header>
         {:else}
             <header class="sheet-head">
-                <span class="crumb">Settings</span>
+                {#if here === '/settings'}
+                    <span class="crumb">Settings</span>
+                {:else}
+                    <a class="crumb link" href={resolve('/settings')}>Settings</a>
+                {/if}
                 <span class="crumb-sep">/</span>
                 <span class="crumb current">{title}</span>
             </header>
@@ -209,10 +242,15 @@
                         {/if}
                     </div>
                 {:else}
-                    <h2 class="page-title">{title}</h2>
-                    {#if description}
-                        <p class="page-desc">{description}</p>
-                    {/if}
+                    <div class="page-head">
+                        <div class="page-name">
+                            <h2 class="page-title">{title}</h2>
+                            {#if description}
+                                <p class="page-desc">{description}</p>
+                            {/if}
+                        </div>
+                        {@render aside?.()}
+                    </div>
                 {/if}
                 {@render children()}
             </div>
@@ -262,9 +300,12 @@
         color: var(--text-primary);
     }
 
+    .nav-title {
+        padding: 12px 10px 10px;
+    }
+
     .nav-title h1 {
         margin: 0;
-        padding: 12px 10px 10px;
         font-size: 22px;
         font-weight: 650;
         letter-spacing: -0.02em;
@@ -302,6 +343,60 @@
 
     .nav-item.active :global(.icon) {
         color: var(--accent-color);
+    }
+
+    .nav-sub {
+        margin: 2px 0 0;
+        font-size: 12.5px;
+        color: var(--text-muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .nav-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--status-pending);
+    }
+
+    .foot-tools {
+        display: flex;
+        align-items: center;
+        padding: 2px 0 0 2px;
+    }
+
+    .foot-btn {
+        display: grid;
+        place-items: center;
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        border: none;
+        border-radius: var(--radius-md);
+        background: none;
+        color: var(--text-secondary);
+        cursor: pointer;
+    }
+
+    .foot-btn:hover {
+        background: var(--bg-hover);
+        color: var(--text-primary);
+    }
+
+    .ver {
+        margin-left: auto;
+        padding: 4px 8px;
+        border-radius: var(--radius-sm);
+        color: var(--text-muted);
+        font-size: 11.5px;
+        text-decoration: none;
+    }
+
+    .ver:hover {
+        background: var(--bg-hover);
+        color: var(--text-primary);
     }
 
     .nav-label {
@@ -345,6 +440,14 @@
 
     .crumb {
         color: var(--text-muted);
+    }
+
+    a.crumb {
+        text-decoration: none;
+    }
+
+    a.crumb:hover {
+        color: var(--text-primary);
     }
 
     .crumb-sep {
@@ -425,12 +528,25 @@
         color: var(--text-muted);
     }
 
-    .content > :global(*:nth-child(2)),
-    .content > .page-desc + :global(*) {
-        margin-top: 24px;
+    /* A page's cards, one under another, each under its heading. */
+    .content > :global(section + section) {
+        margin-top: 28px;
     }
 
-    @media (max-width: 768px) {
+    .page-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        gap: 12px;
+        margin-bottom: 24px;
+    }
+
+    .page-name {
+        flex: 1 1 240px;
+        min-width: 0;
+    }
+
+    @media (max-width: 699px) {
         .sheet {
             margin: 0;
             border-radius: 0;

@@ -1,18 +1,22 @@
 <script lang="ts">
-    import { goto } from '$app/navigation';
-    import { resolve } from '$app/paths';
     import { APP_VERSION } from '$lib/version';
     import { RELEASES, CHANGE_KIND_LABELS, type Release } from '$lib/changelog';
     import SettingsShell from '$lib/components/SettingsShell.svelte';
     import Icon from '$lib/components/Icon.svelte';
+    import Modal from '$lib/components/Modal.svelte';
+    import { openHelp } from '$lib/services/navigation';
+    import licence from '../../../../LICENSE?raw';
 
     // What Oyot is, and what changed in each release, as a timeline. It was a
     // dialog over whatever page was open; it is a page of Settings now, where
     // the version in the sidebar's foot leads.
 
-    // The running release and the one before open expanded; older ones are
-    // one click away so the page stays readable as the changelog grows.
-    let expanded = $state<string[]>(RELEASES.slice(0, 2).map((r) => r.version));
+    // The running release opens expanded; older ones are a line each, one
+    // click away, so the page stays readable as the changelog grows.
+    const running = RELEASES.find((r) => r.version === APP_VERSION) ?? RELEASES[0];
+    let expanded = $state<string[]>(running ? [running.version] : []);
+
+    let showingLicence = $state(false);
 
     function isExpanded(release: Release): boolean {
         return expanded.includes(release.version);
@@ -47,9 +51,14 @@
                 A note-taking app that keeps your notes on your own devices. Notes and journals sync
                 peer to peer between the devices you pair, and never through anyone else's server.
             </p>
-            <button class="btn" onclick={() => goto(resolve('/help'))}>
-                <Icon name="help" size={16} />Help
-            </button>
+            <div class="links">
+                <button class="btn" onclick={() => void openHelp()}>
+                    <Icon name="help" size={16} />Help
+                </button>
+                <button class="btn ghost" onclick={() => (showingLicence = true)}>
+                    MIT License
+                </button>
+            </div>
         </div>
     </div>
 
@@ -96,7 +105,33 @@
     </ol>
 </SettingsShell>
 
+{#if showingLicence}
+    <Modal title="MIT License" onClose={() => (showingLicence = false)}>
+        <pre class="licence">{licence.trim()}</pre>
+        {#snippet actions()}
+            <button class="btn" onclick={() => (showingLicence = false)}>Close</button>
+        {/snippet}
+    </Modal>
+{/if}
+
 <style>
+    .links {
+        display: flex;
+        gap: 8px;
+        margin-top: 14px;
+    }
+
+    .licence {
+        margin: 0;
+        max-height: 50vh;
+        overflow-y: auto;
+        font-family: inherit;
+        font-size: 13px;
+        line-height: 19px;
+        white-space: pre-wrap;
+        color: var(--text-secondary);
+    }
+
     .identity {
         display: flex;
         gap: 18px;

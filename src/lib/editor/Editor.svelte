@@ -17,6 +17,7 @@
     import { extractDocumentIndex } from './documentIndex';
     import { registerPendingSave } from './pendingSaves';
     import * as Y from 'yjs';
+    import { openEditor } from './openEditor.svelte';
 
     interface Props {
         debounceMs?: number;
@@ -27,6 +28,8 @@
         editable?: boolean;
         /** Drawn above the document, scrolling with it. */
         head?: Snippet;
+        /** The bar of what links here, under the document, where nothing else lists them. */
+        backlinks?: boolean;
     }
 
     let {
@@ -34,6 +37,7 @@
         focusTodo = null,
         editable = true,
         head,
+        backlinks = true,
     }: Props = $props();
 
     let current = $derived($currentDocument);
@@ -55,6 +59,7 @@
 
     function handleEditorReady(editor: EditorType, doc: Y.Doc) {
         editorInstance = editor;
+        openEditor.set(editor);
 
         if (saveService) {
             saveService.destroy();
@@ -65,6 +70,7 @@
             onSaved: () => {
                 indexRevision++;
             },
+            onStateChange: (state) => openEditor.setSaveState(state),
         });
 
         // Only the editor can read the rendered document, so it supplies the
@@ -150,6 +156,7 @@
         document.removeEventListener('visibilitychange', handleVisibilityChange);
         window.removeEventListener('pagehide', handleVisibilityChange);
         unregisterPendingSave();
+        openEditor.release(editorInstance);
         if (saveService) {
             saveService.destroy();
         }
@@ -182,7 +189,9 @@
             {head}
         />
 
-        <Backlinks docId={current.id} revision={indexRevision + $derivedRevision} />
+        {#if backlinks}
+            <Backlinks docId={current.id} revision={indexRevision + $derivedRevision} />
+        {/if}
     {:else}
         <div class="empty-state">
             <p>Select a file to edit</p>

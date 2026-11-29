@@ -1,6 +1,7 @@
 import { isActive, type Editor } from '@tiptap/core';
 import type { EditorState } from '@tiptap/pm/state';
 import { insertImageFromFile } from '$lib/tiptap/commands/ImageCommand';
+import { commandRegistry } from '$lib/tiptap/CommandRegistry';
 
 // The editing toolbar's tools, in the order it shows them. Described as data
 // rather than written out as markup, so every button is drawn the one way and
@@ -223,14 +224,94 @@ export const HISTORY: readonly Tool[] = [
 /** Every tool, in toolbar order. */
 export const TOOLS: readonly Tool[] = [...FORMATTING.flat(), ...HISTORY];
 
+function byId(id: string): Tool {
+    const tool = TOOLS.find((t) => t.id === id);
+    if (!tool) throw new Error(`no toolbar tool ${id}`);
+    return tool;
+}
+
+/** Run a / menu command at the caret, as if it had been chosen there. */
+function runCommand(editor: Editor, id: string): void {
+    const at = editor.state.selection.from;
+    commandRegistry.getCommand(id)?.onSelect({ editor, range: { from: at, to: at } });
+}
+
+/**
+ * The heading the line steps to next: plain text, then a heading of each
+ * size from the largest, then back to plain text.
+ */
+export function nextHeadingLevel(current: number | null): 1 | 2 | 3 | null {
+    if (current === null) return 1;
+    if (current < 3) return (current + 1) as 2 | 3;
+    return null;
+}
+
+/**
+ * The toolbar above a phone's keyboard: what is used most while writing
+ * there, in the order the design gives it. Undo and Redo are on the bar at
+ * the top of the screen instead, and one heading button steps through the
+ * sizes.
+ */
+export const PHONE_TOOLS: readonly Tool[] = [
+    byId('taskList'),
+    byId('bulletList'),
+    {
+        id: 'heading',
+        label: 'Heading',
+        toggles: { name: 'heading' },
+        icon: H,
+        run: (editor) => {
+            const level = editor.isActive('heading')
+                ? Number(editor.getAttributes('heading').level) || 1
+                : null;
+            const next = nextHeadingLevel(level);
+            const chain = editor.chain().focus();
+            if (next === null) chain.setParagraph().run();
+            else chain.setHeading({ level: next }).run();
+        },
+    },
+    byId('bold'),
+    byId('italic'),
+    {
+        id: 'addTag',
+        label: 'Add a tag',
+        icon: [
+            'M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z',
+            'M7.5 7.5h.01',
+        ],
+        run: (editor) => runCommand(editor, 'tag'),
+    },
+    {
+        id: 'linkNote',
+        label: 'Link to a note',
+        icon: [
+            'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71',
+            'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71',
+        ],
+        run: (editor) => runCommand(editor, 'document'),
+    },
+];
+
+/** Puts a phone's keyboard away, ending the typing but not the editing. */
+export const HIDE_KEYBOARD: Tool = {
+    id: 'hideKeyboard',
+    label: 'Hide the keyboard',
+    icon: [
+        'M10 8h.01M12 12h.01M14 8h.01M16 12h.01M18 8h.01M6 8h.01M7 16h10M8 12h.01',
+        'M2 4h20v12H2z',
+        'm9 20 3 2 3-2',
+    ],
+    run: (editor) => editor.commands.blur(),
+};
+
 /**
  * The tools whose formatting the selection in `state` already has, which the
  * toolbar shows as pressed. A mark counts only when all of a selection has
  * it, and at a bare caret when the next thing typed would have it.
  */
-export function pressedTools(state: EditorState): Set<string> {
+export function pressedTools(state: EditorState, tools: readonly Tool[] = TOOLS): Set<string> {
     const pressed = new Set<string>();
-    for (const tool of TOOLS) {
+    for (const tool of tools) {
         if (tool.toggles && isActive(state, tool.toggles.name, tool.toggles.attributes)) {
             pressed.add(tool.id);
         }

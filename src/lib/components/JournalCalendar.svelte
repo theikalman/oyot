@@ -5,13 +5,15 @@
         addMonths,
         isSameDay,
         journalDateOf,
+        journalTitleFor,
         journalTitleForDay,
         monthGrid,
         monthLabel,
     } from '$lib/calendar/calendar';
     import { dayLabel, dayMarks, type DayMark } from '$lib/calendar/dayMarks';
-    import { customShortcuts } from '$lib/keyboard/customShortcuts.svelte';
     import CalendarDay from './CalendarDay.svelte';
+    import DayPeek from './DayPeek.svelte';
+    import { pinch } from '$lib/gestures/pinch';
     import Icon from './Icon.svelte';
 
     interface Props {
@@ -22,9 +24,20 @@
         /** Today, tracked by the parent so it moves at midnight. */
         today: Date;
         onPick: (journalTitle: string) => void;
+        /** Sized for a finger, beside a journal on a tablet. */
+        touch?: boolean;
+        /** Two fingers closing on it, for the year. */
+        onPinchIn?: () => void;
     }
 
-    let { journals, currentJournalTitle, today, onPick }: Props = $props();
+    let {
+        journals,
+        currentJournalTitle,
+        today,
+        onPick,
+        touch = false,
+        onPinchIn,
+    }: Props = $props();
 
     // The month on display. Local to the calendar: nothing outside it cares
     // which month is being looked at.
@@ -48,16 +61,6 @@
         onPick(journalTitleForDay(monthOf, day));
     }
 
-    function goToToday(): void {
-        monthOf = new Date(today);
-        onPick(journalTitleForDay(today, today.getDate()));
-    }
-
-    // Today's keys, which open its journal from anywhere, named the way the
-    // Edit button names its own.
-    let todayKeys = $derived(customShortcuts.labelFor('today'));
-    let todayHint = $derived(`Today's journal${todayKeys ? ` (${todayKeys})` : ''}`);
-
     function isSelected(day: number | null): boolean {
         if (day === null || !currentJournalTitle) return false;
         return currentJournalTitle === journalTitleForDay(monthOf, day);
@@ -78,12 +81,48 @@
         const date = new Date(monthOf.getFullYear(), monthOf.getMonth(), day);
         return dayLabel(date, { mark, today: isToday });
     }
+
+    // What a day holds, after the pointer has rested on it a moment. Only
+    // for a pointer that hovers: a tap opens the day.
+    const PEEK_WAIT_MS = 400;
+    let peeking = $state<{ date: Date; rect: DOMRect; left: number } | null>(null);
+    let peekTimer: ReturnType<typeof setTimeout> | null = null;
+
+    function clearPeek() {
+        if (peekTimer) clearTimeout(peekTimer);
+        peekTimer = null;
+        peeking = null;
+    }
+
+    function handlePointerOver(event: PointerEvent) {
+        if (event.pointerType !== 'mouse') return;
+        const button = (event.target as Element).closest<HTMLElement>('button[data-day]');
+        const day = Number(button?.dataset.day);
+        if (!button || !day) return clearPeek();
+        const date = new Date(monthOf.getFullYear(), monthOf.getMonth(), day);
+        if (peeking && peeking.date.getTime() === date.getTime()) return;
+        const wasOpen = peeking !== null;
+        clearPeek();
+        const grid = button.closest('.calendar-grid') ?? button;
+        const show = () =>
+            (peeking = {
+                date,
+                rect: button.getBoundingClientRect(),
+                left: grid.getBoundingClientRect().left,
+            });
+        // Moving from one day to the next, the next comes at once.
+        if (wasOpen) show();
+        else peekTimer = setTimeout(show, PEEK_WAIT_MS);
+    }
+
+    let byTitle = $derived(new Map(journals.map((doc) => [doc.title, doc])));
 </script>
 
-<div class="calendar">
+<svelte:window onscrollcapture={clearPeek} onkeydown={clearPeek} />
+
+<div class="calendar" class:touch use:pinch={(direction) => direction === 'in' && onPinchIn?.()}>
     <div class="calendar-header">
         <span class="calendar-title">{monthLabel(monthOf)}</span>
-        <button class="today-btn" onclick={goToToday} title={todayHint}>Today</button>
         <button
             class="cal-nav-btn"
             onclick={() => (monthOf = addMonths(monthOf, -1))}
@@ -101,7 +140,13 @@
             <Icon name="chevron-right" size={16} />
         </button>
     </div>
-    <div class="calendar-grid">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+        class="calendar-grid"
+        onpointerover={handlePointerOver}
+        onpointerleave={clearPeek}
+        onpointerdown={clearPeek}
+    >
         <!-- Hidden from screen readers, which hear each day's weekday in
              its own label: read out, this row was seven letter pairs
              before the first day. -->
@@ -121,6 +166,15 @@
             />
         {/each}
     </div>
+    {#if peeking}
+        <DayPeek
+            date={peeking.date}
+            journal={byTitle.get(journalTitleFor(peeking.date))}
+            {today}
+            rect={peeking.rect}
+            left={peeking.left}
+        />
+    {/if}
 </div>
 
 <style>
@@ -141,23 +195,6 @@
         flex: 1;
         font-size: 13px;
         font-weight: 600;
-        color: var(--text-primary);
-    }
-
-    .today-btn {
-        background: none;
-        border: none;
-        cursor: pointer;
-        height: 24px;
-        padding: 0 8px;
-        color: var(--text-secondary);
-        border-radius: var(--radius-sm);
-        font-size: 12px;
-        font-weight: 500;
-    }
-
-    .today-btn:hover {
-        background: var(--bg-hover);
         color: var(--text-primary);
     }
 
@@ -191,5 +228,27 @@
         line-height: 22px;
         color: var(--text-muted);
         font-weight: 500;
+    }
+
+    /* Sized for a finger: 40px days, and month arrows to match. */
+    .calendar.touch .calendar-header {
+        height: 44px;
+        margin-bottom: 6px;
+    }
+
+    .calendar.touch .calendar-title {
+        font-size: 16px;
+        font-weight: 650;
+    }
+
+    .calendar.touch .cal-nav-btn {
+        width: 40px;
+        height: 40px;
+    }
+
+    .calendar.touch :global(.cal-day) {
+        height: 40px;
+        font-size: 14px;
+        border-radius: 12px;
     }
 </style>

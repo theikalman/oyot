@@ -78,7 +78,7 @@
        so the title keeps the room. The wording is still in the button's
        label and its tooltip. A 32px circle, the height of every row in the
        header, so it is still something to tap. */
-    @media (max-width: 768px), (pointer: coarse) {
+    @media (max-width: 699px), (pointer: coarse) {
         .sync-status {
             width: 32px;
             height: 32px;

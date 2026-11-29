@@ -1,5 +1,7 @@
 <script lang="ts">
     import { toasts } from '$lib/services/toast';
+    import Icon from '$lib/components/Icon.svelte';
+    import Select from '$lib/components/Select.svelte';
     import {
         FOLDER,
         WEEKDAYS,
@@ -120,8 +122,16 @@
         return linked[0]?.id ?? null;
     }
 
-    async function handleFrequency(event: Event) {
-        const frequency = (event.currentTarget as HTMLSelectElement).value as Frequency;
+    const FREQUENCIES = [
+        { value: 'off', label: 'Off' },
+        { value: 'daily', label: 'Daily' },
+        { value: 'weekly', label: 'Weekly' },
+    ] as const satisfies readonly { value: Frequency; label: string }[];
+
+    const WEEKDAY_OPTIONS = WEEKDAYS.map((day, index) => ({ value: String(index), label: day }));
+
+    async function handleFrequency(frequency: Frequency) {
+        if (saving || frequency === schedule.frequency) return;
         if (frequency === 'off' || on) {
             await save({ frequency });
             return;
@@ -139,8 +149,7 @@
         await save({ frequency, destination });
     }
 
-    async function handleDestination(event: Event) {
-        const value = (event.currentTarget as HTMLSelectElement).value;
+    async function handleDestination(value: string) {
         if (value === CHOOSE_FOLDER) {
             await chooseFolder();
             // Chosen or not, the list should show what is saved, not "Choose".
@@ -165,12 +174,12 @@
         if (event.key === 'Enter') commitTime(event);
     }
 
-    function handleWeekday(event: Event) {
-        void save({ weekday: Number((event.currentTarget as HTMLSelectElement).value) });
+    function handleWeekday(value: string) {
+        void save({ weekday: Number(value) });
     }
 
-    function handleSkip(event: Event) {
-        void save({ skipUnchanged: (event.currentTarget as HTMLInputElement).checked });
+    function toggleSkip() {
+        if (!saving) void save({ skipUnchanged: !schedule.skipUnchanged });
     }
 
     function handleKeep(event: Event) {
@@ -203,8 +212,8 @@
     }
 </script>
 
-<section class="settings-section">
-    <h2 class="section-title">Scheduled backups</h2>
+<section class="group">
+    <h2 class="set-h">Automatic</h2>
 
     {#if suggested}
         <div class="suggestion">
@@ -225,52 +234,68 @@
         </div>
     {/if}
 
-    <div class="section-card">
+    <div class="card">
         {#if !possible && !on}
-            <div class="row">
-                <span class="desc">
-                    {#if providers.length === 0}
-                        Scheduled backups on a phone go to a linked account, and this version of
-                        Oyot cannot link one. Use Back up now to save a copy to a file.
-                    {:else}
-                        Link an account above to back up on a schedule.
-                    {/if}
-                </span>
+            <div class="srow">
+                <span class="icon-tile"><Icon name="clock" size={18} /></span>
+                <div class="grow">
+                    <div class="lbl">Back up on a schedule</div>
+                    <div class="desc">
+                        {#if providers.length === 0}
+                            Scheduled backups on a phone go to a linked account, and this version of
+                            Oyot cannot link one. Use Back up now to save a copy to a file.
+                        {:else}
+                            Link an account above to back up on a schedule.
+                        {/if}
+                    </div>
+                </div>
             </div>
         {:else}
             {#key redraw}
-                <div class="row">
-                    <label class="label" for="backup-frequency">Back up automatically</label>
-                    <select
-                        id="backup-frequency"
-                        value={schedule.frequency}
-                        onchange={handleFrequency}
-                        disabled={saving}
-                    >
-                        <option value="off">Off</option>
-                        <option value="daily">Every day</option>
-                        <option value="weekly">Every week</option>
-                    </select>
+                <div class="srow wrap">
+                    <span class="icon-tile"><Icon name="clock" size={18} /></span>
+                    <div class="grow">
+                        <div class="lbl" id="backup-frequency">Back up on a schedule</div>
+                        <div class="desc">
+                            {#if schedule.foldersSupported}
+                                Runs while Oyot is open, in the tray too. One that was missed runs a
+                                few minutes after Oyot next starts.
+                            {:else}
+                                Runs only while Oyot is open on screen. One that was missed runs a
+                                few minutes after Oyot is next opened.
+                            {/if}
+                        </div>
+                    </div>
+                    <div class="seg" role="radiogroup" aria-labelledby="backup-frequency">
+                        {#each FREQUENCIES as choice (choice.value)}
+                            <button
+                                class:on={schedule.frequency === choice.value}
+                                role="radio"
+                                aria-checked={schedule.frequency === choice.value}
+                                disabled={saving}
+                                onclick={() => handleFrequency(choice.value)}>{choice.label}</button
+                            >
+                        {/each}
+                    </div>
                 </div>
 
                 {#if on}
-                    <div class="row">
-                        <span class="label">When</span>
+                    <div class="srow wrap">
+                        <span class="indent"></span>
+                        <div class="grow"><div class="lbl">When</div></div>
                         <div class="controls">
                             {#if schedule.frequency === 'weekly'}
-                                <select
-                                    aria-label="Day of the week"
+                                <Select
                                     value={String(schedule.weekday)}
+                                    options={WEEKDAY_OPTIONS}
+                                    label="Day of the week"
                                     onchange={handleWeekday}
                                     disabled={saving}
-                                >
-                                    {#each WEEKDAYS as day, index (day)}
-                                        <option value={String(index)}>{day}</option>
-                                    {/each}
-                                </select>
+                                />
                                 <span class="joiner">at</span>
                             {/if}
                             <input
+                                class="input"
                                 type="time"
                                 aria-label="Time of day"
                                 value={toTimeInput(schedule.timeOfDay)}
@@ -280,48 +305,49 @@
                         </div>
                     </div>
 
-                    <div class="row">
-                        <label class="label" for="backup-destination">Where</label>
-                        <select
-                            id="backup-destination"
+                    <div class="srow wrap">
+                        <span class="indent"></span>
+                        <div class="grow"><div class="lbl">Where</div></div>
+                        <Select
                             value={schedule.destination ?? ''}
+                            options={destinations}
+                            label="Where scheduled backups go"
                             onchange={handleDestination}
                             disabled={saving}
-                        >
-                            {#each destinations as choice (choice.value)}
-                                <option value={choice.value} disabled={choice.disabled}>
-                                    {choice.label}
-                                </option>
-                            {/each}
-                        </select>
+                        />
                     </div>
 
-                    <label class="row">
-                        <span class="info">
-                            <span class="label">Skip when nothing has changed</span>
-                            <span class="desc">
+                    <div class="srow">
+                        <span class="indent"></span>
+                        <div class="grow">
+                            <div class="lbl">Skip when nothing has changed</div>
+                            <div class="desc">
                                 No new backup when the last one already holds everything
-                            </span>
-                        </span>
-                        <input
-                            type="checkbox"
-                            checked={schedule.skipUnchanged}
-                            onchange={handleSkip}
+                            </div>
+                        </div>
+                        <button
+                            class="switch"
+                            class:on={schedule.skipUnchanged}
+                            role="switch"
+                            aria-checked={schedule.skipUnchanged}
+                            aria-label="Skip when nothing has changed"
                             disabled={saving}
-                        />
-                    </label>
+                            onclick={toggleSkip}
+                        ></button>
+                    </div>
 
-                    <div class="row">
-                        <span class="info">
-                            <label class="label" for="backup-keep">Scheduled backups to keep</label>
-                            <span class="desc">
+                    <div class="srow">
+                        <span class="indent"></span>
+                        <div class="grow">
+                            <label class="lbl" for="backup-keep">Scheduled backups to keep</label>
+                            <div class="desc">
                                 Older scheduled backups are deleted. Backups you make yourself are
                                 never removed.
-                            </span>
-                        </span>
+                            </div>
+                        </div>
                         <input
                             id="backup-keep"
-                            class="keep"
+                            class="input keep"
                             type="number"
                             min="1"
                             max="100"
@@ -333,39 +359,30 @@
                     </div>
                 {/if}
             {/key}
-
-            <p class="note">
-                {#if schedule.foldersSupported}
-                    Scheduled backups run while Oyot is running, in the tray too. One that was
-                    missed runs a few minutes after Oyot next starts.
-                {:else}
-                    Scheduled backups only run while Oyot is open on screen. One that was missed
-                    runs a few minutes after Oyot is next opened.
-                {/if}
-            </p>
         {/if}
     </div>
 </section>
 
 <style>
-    .settings-section {
-        margin-bottom: 32px;
+    .grow {
+        flex: 1 1 200px;
+        min-width: 0;
     }
 
-    .section-title {
-        margin: 0 0 12px 0;
-        font-size: 14px;
-        font-weight: 600;
-        color: var(--text-secondary);
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
+    .srow.wrap {
+        flex-wrap: wrap;
+        row-gap: 10px;
     }
 
-    .section-card {
-        background: var(--bg-secondary);
-        border: 1px solid var(--border-color);
-        border-radius: 12px;
-        overflow: hidden;
+    .indent {
+        width: 36px;
+        flex: none;
+    }
+
+    @media (max-width: 699px) {
+        .indent {
+            display: none;
+        }
     }
 
     .suggestion {
@@ -376,9 +393,9 @@
         gap: 12px;
         margin-bottom: 12px;
         padding: 14px 16px;
-        border: 1px solid var(--accent-color);
-        border-radius: 12px;
-        background: var(--bg-accent);
+        border-radius: var(--radius-lg);
+        background: var(--accent-bg);
+        box-shadow: inset 0 0 0 1px var(--accent-color);
     }
 
     .suggestion-text {
@@ -387,41 +404,10 @@
         color: var(--text-primary);
     }
 
-    .row {
+    .actions {
         display: flex;
-        flex-wrap: wrap;
-        justify-content: space-between;
-        align-items: center;
-        gap: 12px 16px;
-        padding: 14px 16px;
-    }
-
-    .row + .row {
-        border-top: 1px solid var(--border-color);
-    }
-
-    label.row {
-        cursor: pointer;
-    }
-
-    .info {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        min-width: 0;
-        flex: 1 1 200px;
-    }
-
-    .label {
-        font-weight: 500;
-        color: var(--text-primary);
-        font-size: 15px;
-    }
-
-    .desc {
-        font-size: 13px;
-        color: var(--text-muted);
-        overflow-wrap: anywhere;
+        gap: 8px;
+        flex-shrink: 0;
     }
 
     .controls {
@@ -432,26 +418,31 @@
     }
 
     .joiner {
-        font-size: 14px;
+        font-size: 13px;
         color: var(--text-muted);
     }
 
-    select,
-    input[type='time'],
-    input[type='number'] {
+    .input {
+        height: 32px;
         min-width: 0;
-        max-width: 100%;
-        padding: 7px 10px;
-        background: var(--bg-primary);
-        border: 1px solid var(--border-color);
-        border-radius: 8px;
+        padding: 0 10px;
+        border: none;
+        border-radius: var(--radius-md);
+        background: var(--bg-raised);
+        box-shadow: 0 0 0 1px var(--border-light);
         font: inherit;
-        font-size: 14px;
+        font-size: 13px;
         color: var(--text-primary);
     }
 
-    select:disabled,
-    input:disabled {
+    .input:focus {
+        outline: none;
+        box-shadow:
+            0 0 0 1px var(--accent-color),
+            0 0 0 3px var(--accent-bg);
+    }
+
+    .input:disabled {
         color: var(--text-muted);
     }
 
@@ -459,56 +450,8 @@
         width: 72px;
     }
 
-    input[type='checkbox'] {
-        width: 18px;
-        height: 18px;
-        flex-shrink: 0;
-        accent-color: var(--accent-color);
-    }
-
-    .note {
-        margin: 0;
-        padding: 12px 16px 14px;
-        border-top: 1px solid var(--border-color);
-        font-size: 12px;
-        color: var(--text-muted);
-    }
-
-    .actions {
-        display: flex;
-        gap: 8px;
-        flex-shrink: 0;
-    }
-
-    .btn {
-        padding: 8px 16px;
-        background: var(--bg-primary);
-        border: 1px solid var(--border-color);
-        border-radius: 10px;
-        font-size: 14px;
-        font-weight: 500;
-        cursor: pointer;
-        color: var(--text-primary);
-        transition: background-color 0.15s;
-        white-space: nowrap;
-    }
-
-    .btn:hover:not(:disabled) {
-        background: var(--bg-hover);
-    }
-
-    .btn:disabled {
+    .switch:disabled,
+    .seg button:disabled {
         cursor: default;
-        color: var(--text-muted);
-    }
-
-    .btn.primary {
-        background: var(--accent-color);
-        border-color: var(--accent-color);
-        color: var(--on-accent);
-    }
-
-    .btn.primary:hover:not(:disabled) {
-        background: var(--accent-hover);
     }
 </style>

@@ -1,8 +1,18 @@
 <script lang="ts">
     import type { Editor } from '@tiptap/core';
-    import { FORMATTING, HISTORY, TOOLS, pressedTools, type Tool } from './toolbarTools';
+    import {
+        FORMATTING,
+        HIDE_KEYBOARD,
+        HISTORY,
+        PHONE_TOOLS,
+        TOOLS,
+        pressedTools,
+        type Tool,
+    } from './toolbarTools';
+    import { viewport } from '$lib/utils/viewport.svelte';
     import { customShortcuts } from '$lib/keyboard/customShortcuts.svelte';
     import { shortcutLabel } from '$lib/keyboard/keys';
+    import { tip } from '$lib/tooltip/tip';
 
     interface Props {
         editor: Editor | null;
@@ -10,16 +20,10 @@
 
     let { editor }: Props = $props();
 
-    // A tool's tooltip names its shortcut too, the way the Edit button's
-    // does, so the toolbar teaches the faster way in as it is used. The keys
-    // in use, which the user may have changed; a tool shares its id with
-    // its shortcut. One whose keys cannot be changed names them itself.
-    function tooltip(tool: Tool): string {
-        const keys =
-            customShortcuts.labelFor(tool.id) ??
-            (tool.keys ? shortcutLabel(tool.keys, customShortcuts.command) : null);
-        return keys ? `${tool.label} (${keys})` : tool.label;
-    }
+    // A phone has its own set above the keyboard, and Undo and Redo on the
+    // bar at the top of the screen.
+    let phone = $derived(viewport.phone);
+    let shownTools = $derived(phone ? [...PHONE_TOOLS, HIDE_KEYBOARD] : TOOLS);
 
     // Whether the formatting tools run on past either end of their strip,
     // which is then faded on that side to say there is more to scroll to.
@@ -69,9 +73,9 @@
         const read = () => {
             queued = false;
             if (!live || ed.isDestroyed) return;
-            pressed = pressedTools(ed.state);
+            pressed = pressedTools(ed.state, shownTools);
             unavailable = new Set(
-                TOOLS.filter((tool) => tool.canRun?.(ed) === false).map((tool) => tool.id),
+                shownTools.filter((tool) => tool.canRun?.(ed) === false).map((tool) => tool.id),
             );
         };
         const schedule = () => {
@@ -100,7 +104,11 @@
         class:pressed={pressed.has(tool.id)}
         aria-pressed={tool.toggles ? pressed.has(tool.id) : undefined}
         aria-disabled={unavailable.has(tool.id) || undefined}
-        title={tooltip(tool)}
+        use:tip={{
+            label: tool.label,
+            shortcut: tool.id,
+            keys: tool.keys ? shortcutLabel(tool.keys, customShortcuts.command) : null,
+        }}
         aria-label={tool.label}
         onclick={() => press(tool)}
     >
@@ -134,19 +142,29 @@
         bind:this={strip}
         onscroll={measure}
     >
-        {#each FORMATTING as group, i (i)}
-            {#if i > 0}
-                <span class="separator" aria-hidden="true"></span>
-            {/if}
-            {#each group as tool (tool.id)}
+        {#if phone}
+            {#each PHONE_TOOLS as tool (tool.id)}
                 {@render button(tool)}
             {/each}
-        {/each}
+        {:else}
+            {#each FORMATTING as group, i (i)}
+                {#if i > 0}
+                    <span class="separator" aria-hidden="true"></span>
+                {/if}
+                {#each group as tool (tool.id)}
+                    {@render button(tool)}
+                {/each}
+            {/each}
+        {/if}
     </div>
     <span class="separator" aria-hidden="true"></span>
-    {#each HISTORY as tool (tool.id)}
-        {@render button(tool)}
-    {/each}
+    {#if phone}
+        {@render button(HIDE_KEYBOARD)}
+    {:else}
+        {#each HISTORY as tool (tool.id)}
+            {@render button(tool)}
+        {/each}
+    {/if}
 </div>
 
 <style>
@@ -340,7 +358,7 @@
        looking any heavier than it does under a mouse. */
     /* A phone docks it under the page, which is just above the keyboard
        while typing, the way the platform's own apps do. */
-    @media (max-width: 768px) {
+    @media (max-width: 699px) {
         .toolbar {
             position: static;
             transform: none;
@@ -349,6 +367,12 @@
             border-radius: 0;
             box-shadow: none;
             border-top: 1px solid var(--border-color);
+        }
+
+        /* The formatting takes the row, and Hide the keyboard sits at its
+           far end, as the design docks it. */
+        .formatting {
+            flex: 1 1 auto;
         }
     }
 

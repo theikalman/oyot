@@ -101,6 +101,15 @@ fn validate_entry_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The name offered in the save dialog for one note's archive: a note's own
+/// file name with `.zip` in place of `.md`, held to the same rules.
+fn validate_archive_name(name: &str) -> Result<(), String> {
+    let Some(stem) = name.strip_suffix(".zip") else {
+        return Err(format!("archive name {name:?} is not a .zip file"));
+    };
+    validate_entry_name(&format!("{stem}.md"))
+}
+
 /// A content hash, as everything content-addressed in this app spells one.
 fn validate_hash(hash: &str) -> Result<(), String> {
     if hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -162,13 +171,16 @@ pub fn list_export_attachments(
 
 /// Write every note, and the images they embed, to a zip the user picks.
 ///
-/// Returns `None` when the user cancels the dialog.
+/// `archive_name` is what the save dialog offers, for exporting one note;
+/// without it, a dated name for the whole set. Returns `None` when the user
+/// cancels the dialog.
 #[tauri::command]
 pub async fn export_notes(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     notes: Vec<ExportNote>,
     attachments: Vec<String>,
+    archive_name: Option<String>,
 ) -> Result<Option<ExportResult>, String> {
     use tauri_plugin_dialog::DialogExt;
 
@@ -200,6 +212,9 @@ pub async fn export_notes(
     for hash in &attachments {
         validate_hash(hash)?;
     }
+    if let Some(name) = &archive_name {
+        validate_archive_name(name)?;
+    }
 
     // Resolved before the dialog for the same reason, and the lock is dropped
     // before any file is touched: a long write must not block a save.
@@ -215,10 +230,12 @@ pub async fn export_notes(
     })
     .collect();
 
-    let suggested = format!(
-        "oyot-export-{}.zip",
-        chrono::Local::now().format("%Y-%m-%d")
-    );
+    let suggested = archive_name.unwrap_or_else(|| {
+        format!(
+            "oyot-export-{}.zip",
+            chrono::Local::now().format("%Y-%m-%d")
+        )
+    });
 
     // Blocking, which is why this command is async: Tauri runs an async
     // command off the main thread, which is where the plugin requires this
@@ -336,6 +353,10 @@ mod tests {
     #[test]
     fn accepts_a_plain_markdown_filename() {
         assert!(validate_entry_name("groceries.md").is_ok());
+        assert!(validate_archive_name("groceries.zip").is_ok());
+        assert!(validate_archive_name("groceries.md").is_err());
+        assert!(validate_archive_name("../up.zip").is_err());
+        assert!(validate_archive_name(".zip").is_err());
         assert!(validate_entry_name("22-sep-2026.md").is_ok());
         // Non-ASCII is a name, not an attack: a title in any script has to
         // survive being exported.

@@ -281,4 +281,51 @@ describe('persistSnapshot', () => {
         await persistSnapshot('doc-x', empty);
         expect(saved).toHaveLength(0);
     });
+
+    describe('state', () => {
+        beforeEach(() => {
+            saveShouldThrow = false;
+            vi.useFakeTimers();
+        });
+
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        it('is saving from a change until the write lands', async () => {
+            const states: string[] = [];
+            const svc = new EditorSaveService({ onStateChange: (s) => states.push(s) });
+            svc.setDocument(asDocument('doc-a'));
+            svc.setYDoc(docWith('alpha'));
+            expect(svc.state).toBe('saved');
+            svc.recordUpdate();
+            expect(svc.state).toBe('saving');
+            await svc.flushNow();
+            expect(svc.state).toBe('saved');
+            expect(states).toEqual(['saving', 'saved']);
+        });
+
+        it('stays saving when another change came while a write was out', async () => {
+            const svc = new EditorSaveService();
+            svc.setDocument(asDocument('doc-a'));
+            svc.setYDoc(docWith('alpha'));
+            svc.recordUpdate();
+            const write = svc.flushNow();
+            svc.recordUpdate();
+            await write;
+            expect(svc.state).toBe('saving');
+            await vi.runAllTimersAsync();
+            expect(svc.state).toBe('saved');
+        });
+
+        it('says so when a write fails', async () => {
+            saveShouldThrow = true;
+            const svc = new EditorSaveService();
+            svc.setDocument(asDocument('doc-a'));
+            svc.setYDoc(docWith('alpha'));
+            svc.recordUpdate();
+            await svc.flushNow();
+            expect(svc.state).toBe('failed');
+        });
+    });
 });

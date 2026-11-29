@@ -21,6 +21,7 @@
         registerImageCommand,
         registerEmailCommand,
         registerEmojiCommand,
+        registerBlockCommands,
     } from '$lib/tiptap';
     import { createCollaborationExtension } from './yjs';
     import { CONTENT_FIELD } from './contentField';
@@ -240,6 +241,7 @@
         registerImageCommand();
         registerEmailCommand();
         registerEmojiCommand();
+        registerBlockCommands();
 
         // The only thing that schedules a save. Tiptap's `onUpdate` used to do
         // it as well, which meant a peer's edit landing in this document
@@ -598,7 +600,7 @@
         --indent-step: 2rem;
     }
 
-    @media (max-width: 768px) {
+    @media (max-width: 699px) {
         .editor-content {
             padding: 18px 20px 120px;
         }

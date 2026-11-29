@@ -919,6 +919,8 @@ pub fn run() {
             apply_remote_delete,
             search_documents,
             get_backlinks,
+            document_previews,
+            document_peek,
             get_all_todos,
             get_all_tags,
             get_documents_by_tag,

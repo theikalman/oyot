@@ -1,15 +1,26 @@
 <script lang="ts">
     import QRCode from 'qrcode';
     import type { UserIdentity } from '$lib/stores/sync';
+    import { viewport } from '$lib/utils/viewport.svelte';
+    import Icon from '$lib/components/Icon.svelte';
+    import ActionSheet from '$lib/components/ActionSheet.svelte';
 
     interface Props {
         identity: UserIdentity | null;
         onCopy: () => void;
         copySuccess: boolean;
         onRename: (displayName: string) => Promise<void>;
+        /** Scan another device's code to pair with it, where there is a camera to. */
+        onScan?: () => void;
     }
 
-    let { identity, onCopy, copySuccess, onRename }: Props = $props();
+    let { identity, onCopy, copySuccess, onRename, onScan }: Props = $props();
+
+    // The ID cut in the middle, as the design writes it: enough of each end
+    // to tell two apart, all of it copied.
+    function shortId(id: string): string {
+        return id.length > 20 ? `${id.slice(0, 8)} ··· ${id.slice(-8)}` : id;
+    }
 
     let showQrCode = $state(false);
     let qrImageUrl = $state<string | null>(null);
@@ -73,187 +84,244 @@
     });
 </script>
 
+{#snippet qr()}
+    {#if qrImageUrl}
+        <div class="qr-code-container">
+            <img src={qrImageUrl} alt="QR code of this device's Node ID" class="qr-code" />
+        </div>
+    {/if}
+{/snippet}
+
 <section class="section">
-    <h2>My Device</h2>
     {#if identity}
-        <div class="identity-card">
-            <div class="identity-header">
-                <span class="device-icon">📱</span>
-                {#if isRenaming}
-                    <input
-                        class="name-input"
-                        bind:value={nameInput}
-                        onkeydown={handleNameKeydown}
-                        placeholder="Device name"
-                        aria-label="Device name"
-                    />
-                    <button class="name-btn" onclick={commitRename}>Save</button>
-                    <button class="name-btn" onclick={cancelRename}>Cancel</button>
-                {:else}
-                    <span class="device-name">{identity.display_name}</span>
-                    <button class="name-btn" onclick={startRename}>Rename</button>
+        <div class="card identity">
+            <div class="top">
+                <span class="icon-tile accent big"
+                    ><Icon name={viewport.phone ? 'note' : 'sync'} size={22} /></span
+                >
+                <div class="who">
+                    {#if isRenaming}
+                        <div class="rename">
+                            <input
+                                class="field-input"
+                                bind:value={nameInput}
+                                onkeydown={handleNameKeydown}
+                                placeholder="Device name"
+                                aria-label="Device name"
+                            />
+                            <button class="btn primary" onclick={commitRename}>Save</button>
+                            <button class="btn ghost" onclick={cancelRename}>Cancel</button>
+                        </div>
+                    {:else}
+                        <div class="name-row">
+                            <span class="device-name">{identity.display_name}</span>
+                            <span class="badge">This device</span>
+                        </div>
+                    {/if}
+                    {#if renameError}
+                        <p class="rename-error">{renameError}</p>
+                    {/if}
+                    <div class="id-row">
+                        <span class="id-label">Node ID</span>
+                        <span class="mono id" title={identity.node_id}
+                            >{shortId(identity.node_id)}</span
+                        >
+                        <button class="btn ghost small" onclick={onCopy}>
+                            <Icon name={copySuccess ? 'check' : 'copy'} size={14} />{copySuccess
+                                ? 'Copied'
+                                : 'Copy'}
+                        </button>
+                        {#if !viewport.phone}
+                            <button
+                                class="btn ghost small"
+                                onclick={() => (showQrCode = !showQrCode)}
+                                aria-expanded={showQrCode}
+                            >
+                                <Icon name="qr" size={14} />{showQrCode
+                                    ? 'Hide QR code'
+                                    : 'QR code'}
+                            </button>
+                        {/if}
+                    </div>
+                    <div class="id-row user">
+                        <span class="id-label">User ID</span>
+                        <span class="mono id" title={identity.user_id}
+                            >{shortId(identity.user_id)}</span
+                        >
+                    </div>
+                </div>
+                {#if !isRenaming}
+                    <button class="btn rename-btn" onclick={startRename}>Rename</button>
                 {/if}
             </div>
-            {#if renameError}
-                <p class="rename-error">{renameError}</p>
-            {/if}
-            <div class="identity-row">
-                <span class="identity-label">Node ID</span>
-                <div class="identity-value-row">
-                    <span class="identity-value mono">{identity.node_id}</span>
-                    <button class="copy-btn" onclick={onCopy}>
-                        {copySuccess ? 'Copied!' : 'Copy'}
-                    </button>
-                    <button class="qr-toggle-btn" onclick={() => (showQrCode = !showQrCode)}>
-                        {showQrCode ? 'Hide QR' : 'Show QR'}
+            {#if viewport.phone}
+                <div class="phone-actions">
+                    {#if onScan}
+                        <button class="btn primary lg" onclick={onScan}>
+                            <Icon name="qr" size={18} />Scan to pair
+                        </button>
+                    {/if}
+                    <button class="btn lg" onclick={() => (showQrCode = true)}>
+                        <Icon name="qr" size={18} />My QR code
                     </button>
                 </div>
-            </div>
-            <div class="identity-row">
-                <span class="identity-label">User ID</span>
-                <span class="identity-value mono">{identity.user_id}</span>
-            </div>
-            <p class="hint">Share your Node ID (or let another device scan its QR code) to pair.</p>
-            {#if showQrCode && qrImageUrl}
-                <div class="qr-code-container">
-                    <img src={qrImageUrl} alt="QR Code for Node ID" class="qr-code" />
-                </div>
+            {:else if showQrCode}
+                {@render qr()}
             {/if}
+            <p class="hint">
+                Another device pairs with this one by its Node ID, or by scanning its QR code.
+            </p>
         </div>
+        {#if viewport.phone && showQrCode}
+            <ActionSheet label="My QR code" onClose={() => (showQrCode = false)}>
+                <div class="sheet-qr">
+                    <strong>{identity.display_name}</strong>
+                    {@render qr()}
+                    <span class="mono id">{shortId(identity.node_id)}</span>
+                </div>
+            </ActionSheet>
+        {/if}
     {:else}
         <div class="loading">Loading identity...</div>
     {/if}
 </section>
 
 <style>
-    .section {
+    .identity {
+        padding: 18px;
         margin-bottom: 32px;
     }
-    .section h2 {
-        margin: 0 0 16px 0;
-        font-size: 16px;
-        font-weight: 600;
-        color: var(--text-primary);
+
+    .top {
+        display: flex;
+        align-items: flex-start;
+        gap: 16px;
     }
-    .identity-card {
-        padding: 16px;
-        background: var(--bg-secondary);
-        border: 1px solid var(--border-color);
-        border-radius: 8px;
+
+    .icon-tile.big {
+        width: 48px;
+        height: 48px;
+        border-radius: 13px;
     }
-    .identity-header {
+
+    .who {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .name-row {
         display: flex;
         align-items: center;
+        flex-wrap: wrap;
         gap: 8px;
-        margin-bottom: 12px;
-        padding-bottom: 12px;
-        border-bottom: 1px solid var(--border-color);
     }
-    .device-icon {
-        font-size: 24px;
-    }
+
     .device-name {
-        font-size: 16px;
-        font-weight: 600;
-        color: var(--text-primary);
-        flex: 1;
+        font-size: 17px;
+        font-weight: 650;
+        overflow-wrap: anywhere;
     }
-    .name-input {
-        flex: 1;
-        padding: 4px 8px;
-        font-size: 15px;
-        color: var(--text-primary);
-        background: var(--bg-primary);
-        border: 1px solid var(--accent-color);
-        border-radius: 4px;
+
+    .rename {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
     }
-    .name-btn {
-        padding: 4px 8px;
-        background: transparent;
-        color: var(--accent-color);
-        border: 1px solid var(--accent-color);
-        border-radius: 4px;
-        cursor: pointer;
-        font-size: 11px;
-        flex-shrink: 0;
+
+    .rename .field-input {
+        min-width: 0;
+        flex: 1 1 160px;
     }
-    .name-btn:hover {
-        background: var(--accent-bg);
-    }
+
     .rename-error {
-        margin: 8px 0 0 0;
-        font-size: 12px;
+        margin: 6px 0 0;
+        font-size: 13px;
         color: var(--error-text);
     }
-    .identity-row {
-        margin-bottom: 8px;
-    }
-    .identity-label {
-        font-size: 11px;
-        color: var(--text-muted);
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-    }
-    .identity-value-row {
+
+    .id-row {
         display: flex;
         align-items: center;
+        flex-wrap: wrap;
         gap: 8px;
+        margin-top: 10px;
     }
-    .identity-value {
+
+    .id-row.user {
+        margin-top: 4px;
+    }
+
+    .id-label {
+        width: 58px;
         font-size: 12px;
-        color: var(--text-primary);
-        word-break: break-all;
+        color: var(--text-muted);
     }
-    .mono {
-        font-family: monospace;
+
+    .id {
+        font-family: var(--font-mono);
+        font-size: 12.5px;
+        color: var(--text-secondary);
     }
-    .copy-btn {
-        padding: 4px 8px;
-        background: transparent;
-        color: var(--accent-color);
-        border: 1px solid var(--accent-color);
-        border-radius: 4px;
-        cursor: pointer;
-        font-size: 11px;
+
+    .btn.small {
+        height: 26px;
+        padding: 0 8px;
+        font-size: 12.5px;
+    }
+
+    .rename-btn {
         flex-shrink: 0;
     }
-    .copy-btn:hover {
-        background: var(--accent-bg);
+
+    .phone-actions {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 14px;
     }
-    .qr-toggle-btn {
-        padding: 4px 8px;
-        background: transparent;
-        color: var(--text-primary);
-        border: 1px solid var(--border-light);
-        border-radius: 4px;
-        cursor: pointer;
-        font-size: 11px;
-        flex-shrink: 0;
+
+    .phone-actions .btn {
+        height: 44px;
     }
-    .qr-toggle-btn:hover {
-        background: var(--bg-hover);
+
+    .hint {
+        margin: 12px 0 0;
+        font-size: 13px;
+        color: var(--text-muted);
     }
+
     .qr-code-container {
         display: flex;
         justify-content: center;
-        margin-top: 12px;
-        padding: 16px;
-        background: var(--bg-primary);
-        border: 1px solid var(--border-color);
-        border-radius: 8px;
+        margin-top: 14px;
     }
+
     .qr-code {
         width: 200px;
         height: 200px;
+        border-radius: var(--radius-md);
     }
-    .hint {
-        margin: 12px 0 0 0;
-        font-size: 12px;
-        color: var(--text-muted);
+
+    .sheet-qr {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        padding: 0 20px 8px;
     }
+
     .loading {
-        padding: 16px;
-        text-align: center;
+        padding: 16px 0;
         color: var(--text-muted);
+    }
+
+    @media (max-width: 699px) {
+        .top {
+            align-items: center;
+        }
+
+        .id-row.user {
+            display: none;
+        }
     }
 </style>

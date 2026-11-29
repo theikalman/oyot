@@ -3,7 +3,7 @@ import { getSchema } from '@tiptap/core';
 import type { Node } from '@tiptap/pm/model';
 import { EditorState, TextSelection } from '@tiptap/pm/state';
 import { createContentExtensions } from './extensions';
-import { TOOLS, pressedTools } from './toolbarTools';
+import { PHONE_TOOLS, TOOLS, nextHeadingLevel, pressedTools } from './toolbarTools';
 
 // Inserting an image goes through Tauri and the sync layer, neither of which
 // has any part in what the toolbar shows.
@@ -155,5 +155,28 @@ describe('TOOLS', () => {
         const ids = TOOLS.map((tool) => tool.id);
 
         expect(new Set(ids).size).toBe(ids.length);
+    });
+});
+
+describe("the toolbar above a phone's keyboard", () => {
+    it("has the design's tools, in its order", () => {
+        expect(PHONE_TOOLS.map((t) => t.id)).toEqual([
+            'taskList',
+            'bulletList',
+            'heading',
+            'bold',
+            'italic',
+            'addTag',
+            'linkNote',
+        ]);
+    });
+
+    it('lights Heading on a heading of any size', () => {
+        const source = doc({ type: 'heading', attrs: { level: 3 }, content: [text('Plans')] });
+        expect(pressedTools(caretIn(source, 'Plans'), PHONE_TOOLS).has('heading')).toBe(true);
+    });
+
+    it('steps a line through the heading sizes and back to plain text', () => {
+        expect([null, 1, 2, 3].map(nextHeadingLevel)).toEqual([1, 2, 3, null]);
     });
 });

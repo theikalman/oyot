@@ -11,10 +11,18 @@ import type { DocumentIndex } from './documentIndex';
 // flush-on-switch and flush-on-hide paths cover the predictable exits.
 export const DEFAULT_DEBOUNCE_MS = 400;
 
+/**
+ * Whether what was written is on disk: `saving` from the first change until
+ * a write has it, `failed` when the last write did not go through.
+ */
+export type SaveState = 'saved' | 'saving' | 'failed';
+
 export interface SaveServiceOptions {
     debounceMs?: number;
     onSaving?: () => void;
     onSaved?: (docId: string) => void;
+    /** Told each time the save state changes, for a "Saved" in the header. */
+    onStateChange?: (state: SaveState) => void;
 }
 
 // Persist a snapshot. Rust sends connected devices whatever it adds to the
@@ -51,6 +59,8 @@ export class EditorSaveService {
     private debounceMs: number;
     private onSaving?: () => void;
     private onSaved?: (docId: string) => void;
+    private onStateChange?: (state: SaveState) => void;
+    private saveState: SaveState = 'saved';
     private isDestroyed = false;
     // Set when a write fails, so the next trigger writes again instead of
     // treating the document as saved. A failed save used to be reported and
@@ -64,6 +74,18 @@ export class EditorSaveService {
         this.debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
         this.onSaving = options.onSaving;
         this.onSaved = options.onSaved;
+        this.onStateChange = options.onStateChange;
+    }
+
+    /** Whether the document's changes are on disk yet. */
+    get state(): SaveState {
+        return this.saveState;
+    }
+
+    private setState(state: SaveState): void {
+        if (state === this.saveState || this.isDestroyed) return;
+        this.saveState = state;
+        this.onStateChange?.(state);
     }
 
     setYDoc(ydoc: Y.Doc): void {
@@ -79,6 +101,7 @@ export class EditorSaveService {
         // An edit belongs to the document that produced it, and a switch has
         // already flushed it.
         this.dirty = false;
+        this.setState('saved');
     }
 
     // A local Yjs update, straight from the document's update event: the
@@ -86,6 +109,7 @@ export class EditorSaveService {
     recordUpdate(): void {
         if (this.isDestroyed) return;
         this.dirty = true;
+        this.setState('saving');
         this.triggerSave();
     }
 
@@ -128,6 +152,8 @@ export class EditorSaveService {
         return persistSnapshot(docId, snapshot, index)
             .then(() => {
                 this.dirty = false;
+                // A change typed while this write was out has its own on the way.
+                this.setState(this.saveTimeout ? 'saving' : 'saved');
                 this.onSaved?.(docId);
             })
             .catch(() => {
@@ -136,6 +162,7 @@ export class EditorSaveService {
                 // a teardown path. Remember it, though: the content is still
                 // only in memory, and the next save sends it with its own.
                 this.dirty = true;
+                this.setState('failed');
                 this.onSaved?.(docId);
             });
     }

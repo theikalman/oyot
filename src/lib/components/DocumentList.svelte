@@ -1,5 +1,8 @@
 <script lang="ts">
     import { reorderable } from '$lib/gestures/reorder';
+    import { actions } from '$lib/menu/actions';
+    import { menu } from '$lib/menu/menu.svelte';
+    import type { MenuItem } from '$lib/menu/items';
     import type { DocumentSummary } from '$lib/types';
     import Icon from './Icon.svelte';
 
@@ -9,57 +12,43 @@
     interface Props {
         documents: DocumentSummary[];
         currentDocId: string | undefined;
-        /**
-         * Which row's menu is open. Held by the parent so only one list at a
-         * time can have one showing.
-         */
-        openMenuId: string | null;
         onOpen: (doc: DocumentSummary) => void;
-        onToggleMenu: (e: MouseEvent, docId: string) => void;
-        onRename: (doc: DocumentSummary) => void;
-        onDelete: (doc: DocumentSummary) => void;
-        /** Offered in the menu when given, as Pin or Unpin for the row. */
-        onTogglePin?: (doc: DocumentSummary) => void;
         /**
-         * Put this document at this index. Rows can be dragged to it, or moved
-         * a place at a time from the menu, which is what there is for a
-         * keyboard, and for anyone who cannot hold and drag.
+         * What a row's menu holds, opened from its ⋮ button or by
+         * right-clicking it. Given the row's place, so it can offer to move
+         * it up or down, which is what there is for a keyboard, and for
+         * anyone who cannot hold and drag.
+         */
+        menuFor: (doc: DocumentSummary, index: number) => MenuItem[];
+        /**
+         * Put this document at this index, where a row was dragged to.
          */
         onReorder: (docId: string, to: number) => void;
-        /** A row was picked up, so an open menu has to close. */
-        onDragStart: () => void;
     }
 
-    let {
-        documents,
-        currentDocId,
-        openMenuId,
-        onOpen,
-        onToggleMenu,
-        onRename,
-        onDelete,
-        onTogglePin,
-        onReorder,
-        onDragStart,
-    }: Props = $props();
+    let { documents, currentDocId, onOpen, menuFor, onReorder }: Props = $props();
 
-    // The menu opens below its row, and on a row near the foot of the sidebar
-    // that left Delete out of sight below the fold.
-    function revealOnOpen(menu: HTMLElement) {
-        menu.scrollIntoView({ block: 'nearest' });
-    }
+    // Each row's ⋮ button, to light the one whose menu is open.
+    let buttons = $state<HTMLButtonElement[]>([]);
 </script>
 
 <ul
     class="doc-list"
     use:reorderable={{
         onMove: onReorder,
-        onLift: onDragStart,
-        ignore: '.doc-menu-btn, .doc-menu',
+        // A row picked up closes any menu that was open.
+        onLift: () => menu.close(),
+        ignore: '.doc-menu-btn',
     }}
 >
     {#each documents as doc, index (doc.id)}
-        <li class="doc-item" data-row-id={doc.id}>
+        <!-- Holding a row picks it up to reorder, so only a right-click opens
+             its menu here, not a long-press. -->
+        <li
+            class="doc-item"
+            data-row-id={doc.id}
+            use:actions={{ items: () => menuFor(doc, index), label: doc.title }}
+        >
             <button
                 class="doc-btn"
                 class:current={currentDocId === doc.id}
@@ -79,49 +68,15 @@
             </button>
             <button
                 class="doc-menu-btn"
-                onclick={(e) => onToggleMenu(e, doc.id)}
+                onclick={(e) => menu.toggle(e.currentTarget, menuFor(doc, index), doc.title)}
                 title="Note options"
-                aria-expanded={openMenuId === doc.id}
+                aria-label="Options for {doc.title}"
+                aria-haspopup="menu"
+                aria-expanded={menu.isOpenAt(buttons[index])}
+                bind:this={buttons[index]}
             >
-                <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    ><circle cx="12" cy="5" r="1" /><circle cx="12" cy="12" r="1" /><circle
-                        cx="12"
-                        cy="19"
-                        r="1"
-                    /></svg
-                >
+                <Icon name="more" size={16} />
             </button>
-            {#if openMenuId === doc.id}
-                <div class="doc-menu" use:revealOnOpen>
-                    {#if onTogglePin}
-                        <button class="doc-menu-item" onclick={() => onTogglePin(doc)}>
-                            {doc.pinned ? 'Unpin' : 'Pin'}
-                        </button>
-                    {/if}
-                    {#if index > 0}
-                        <button class="doc-menu-item" onclick={() => onReorder(doc.id, index - 1)}>
-                            Move up
-                        </button>
-                    {/if}
-                    {#if index < documents.length - 1}
-                        <button class="doc-menu-item" onclick={() => onReorder(doc.id, index + 1)}>
-                            Move down
-                        </button>
-                    {/if}
-                    <button class="doc-menu-item" onclick={() => onRename(doc)}>Rename</button>
-                    <button class="doc-menu-item danger" onclick={() => onDelete(doc)}
-                        >Delete</button
-                    >
-                </div>
-            {/if}
         </li>
     {/each}
 </ul>
@@ -289,44 +244,5 @@
             position: absolute;
             inset: -4px -10px;
         }
-    }
-
-    .doc-menu {
-        position: absolute;
-        top: calc(100% + 2px);
-        right: 0;
-        z-index: 50;
-        min-width: 180px;
-        background: var(--bg-raised);
-        border-radius: var(--radius-lg);
-        box-shadow: var(--shadow-pop);
-        padding: 6px;
-        display: flex;
-        flex-direction: column;
-    }
-
-    .doc-menu-item {
-        text-align: left;
-        height: 34px;
-        padding: 0 10px;
-        border: none;
-        background: transparent;
-        cursor: pointer;
-        border-radius: var(--radius-md);
-        font-size: 13.5px;
-        color: var(--text-primary);
-    }
-
-    .doc-menu-item:hover {
-        background: var(--bg-hover);
-    }
-
-    .doc-menu-item.danger {
-        color: var(--error-text);
-    }
-
-    .doc-type {
-        color: var(--text-muted);
-        display: inline-flex;
     }
 </style>

@@ -166,9 +166,9 @@ textarea {
     margin-right: 1px;
 }
 
-/* The anatomy every list page shares: a scrolling body with roomy margins,
-   a bar of quiet filters and actions, rows that light on hover, and menus
-   that float on the raised surface. */
+/* The anatomy every list page shares: a scrolling body with roomy margins
+   under its head (PageHead.svelte), rows that light on hover, and menus that
+   float on the raised surface. */
 .page-body {
     flex: 1;
     overflow-y: auto;
@@ -179,29 +179,6 @@ textarea {
     .page-body {
         padding: 16px 16px 120px;
     }
-}
-
-.page-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-    margin-bottom: 12px;
-}
-
-.page-summary {
-    margin: 0;
-    font-size: 13px;
-    color: var(--text-secondary);
-    font-variant-numeric: tabular-nums;
-}
-
-.page-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
 }
 
 .field-input {
@@ -344,6 +321,12 @@ textarea {
     color: var(--accent-color);
 }
 
+/* Nothing to do just now, such as Undo with nothing to undo. */
+.m-btn[aria-disabled='true'] {
+    color: var(--control-line);
+    cursor: default;
+}
+
 .m-pill {
     height: 36px;
     padding: 0 16px;
@@ -382,4 +365,386 @@ textarea {
     font-size: 13px;
     font-weight: 600;
     color: var(--text-muted);
+}
+
+/* ── The redesign's shared parts ──
+   Every page draws these the same way, so they live here rather than in
+   each page: a segmented switch, an on/off switch, a field with an icon, a
+   button that opens a choice, a card of setting rows, a page's own head,
+   group headings, an icon on a tile, a tick box, and the floating parts
+   (a menu, a tooltip). Ported from the design's oyot.css onto the app's
+   tokens. */
+
+.seg {
+    display: inline-flex;
+    flex-shrink: 0;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 10px;
+    background: var(--code-bg);
+    box-shadow: inset 0 0 0 1px var(--border-color);
+}
+
+.seg button,
+.seg a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    border: none;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: 550;
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.seg button.on,
+.seg a.on {
+    background: var(--bg-raised);
+    color: var(--text-primary);
+    box-shadow:
+        0 0 0 1px var(--border-color),
+        0 1px 2px rgba(0, 0, 0, 0.07);
+}
+
+/* A count beside a segment's name: "All 10". */
+.seg .n {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.seg.lg button,
+.seg.lg a {
+    height: 36px;
+    padding: 0 14px;
+    font-size: 14px;
+    border-radius: 9px;
+}
+
+.switch {
+    position: relative;
+    flex-shrink: 0;
+    width: 36px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background: var(--control-line);
+    cursor: pointer;
+}
+
+.switch::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    transition: left 0.15s;
+}
+
+.switch.on {
+    background: var(--btn-primary-bg);
+}
+
+.switch.on::after {
+    left: 17px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .switch::after {
+        transition: none;
+    }
+}
+
+/* A field with an icon in front: the icon and the input share one box. */
+.field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 9px;
+    background: var(--code-bg);
+    box-shadow: inset 0 0 0 1px var(--border-color);
+    color: var(--text-muted);
+    font-size: 13.5px;
+}
+
+.field input {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+}
+
+.field input::placeholder {
+    color: var(--text-muted);
+}
+
+.field:focus-within {
+    background: var(--bg-raised);
+    box-shadow:
+        inset 0 0 0 1px var(--accent-color),
+        0 0 0 3px var(--accent-bg);
+}
+
+.field.lg {
+    height: 46px;
+    gap: 10px;
+    padding: 0 14px;
+    border-radius: 12px;
+    font-size: 16px;
+}
+
+/* A button that shows a choice and opens the others: see Select.svelte. */
+.select {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 8px;
+    height: 32px;
+    padding: 0 8px 0 12px;
+    border: none;
+    border-radius: var(--radius-md);
+    background: var(--bg-raised);
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 550;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow:
+        0 0 0 1px var(--border-light),
+        0 1px 1px rgba(0, 0, 0, 0.04);
+}
+
+.select:hover {
+    background: var(--bg-hover);
+}
+
+.select .icon {
+    color: var(--text-muted);
+}
+
+.btn.lg {
+    height: 38px;
+    padding: 0 16px;
+    font-size: 14px;
+    border-radius: 10px;
+}
+
+/* For removing something: quiet until read. */
+.btn.danger {
+    color: var(--error-text);
+}
+
+/* A card on the sheet, and the rows of a settings card: a label and what it
+   does on the left, one control on the right. */
+.card {
+    background: var(--bg-raised);
+    border-radius: var(--radius-lg);
+    box-shadow:
+        0 0 0 1px var(--border-color),
+        0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.srow {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-height: 62px;
+    padding: 14px 16px;
+}
+
+.srow + .srow {
+    border-top: 1px solid var(--border-color);
+}
+
+.lbl {
+    font-size: 14px;
+    font-weight: 550;
+    color: var(--text-primary);
+}
+
+.desc {
+    margin-top: 2px;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text-muted);
+}
+
+/* A page's own head, on the sheet: see PageHead.svelte. */
+.pg-title {
+    margin: 0;
+    font-size: 26px;
+    line-height: 32px;
+    font-weight: 650;
+    letter-spacing: -0.024em;
+    color: var(--text-primary);
+}
+
+.pg-sub {
+    margin: 3px 0 0;
+    font-size: 13px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+/* The heading of a group of rows, and of a group of settings. */
+.grp-h {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    margin: 0;
+    padding: 0 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.set-h {
+    margin: 0 0 8px 2px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+.icon-tile {
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    background: var(--code-bg);
+    color: var(--text-secondary);
+    box-shadow: inset 0 0 0 1px var(--border-color);
+}
+
+.icon-tile.accent {
+    background: var(--info-bg);
+    color: var(--info-text);
+    box-shadow: none;
+}
+
+.icon-tile.warn {
+    background: var(--warn-bg);
+    color: var(--warn-text);
+    box-shadow: none;
+}
+
+.icon-tile.ok {
+    background: var(--ok-bg);
+    color: var(--ok-text);
+    box-shadow: none;
+}
+
+/* A tick box drawn the way the editor draws one, for lists of todos. */
+.cb {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: none;
+    border-radius: 5px;
+    background: var(--bg-raised);
+    box-shadow: inset 0 0 0 1.5px var(--control-line);
+    color: var(--on-accent);
+    cursor: pointer;
+}
+
+.cb.done {
+    background: var(--btn-primary-bg);
+    box-shadow: none;
+}
+
+.cb.lg {
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+}
+
+/* A menu's own parts, beside .menu and .menu-item above: a heading, a line
+   between groups, a quieter hint on the right of a row, and the row the
+   keys are on. */
+.menu-h {
+    padding: 8px 10px 4px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.menu-sep {
+    height: 1px;
+    margin: 6px 4px;
+    background: var(--border-color);
+}
+
+.menu-item .icon {
+    flex-shrink: 0;
+    color: var(--text-secondary);
+}
+
+.menu-item.danger .icon {
+    color: var(--error-text);
+}
+
+.menu-item .hint {
+    margin-left: auto;
+    padding-left: 12px;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.menu-item.on,
+.menu-item:focus-visible {
+    outline: none;
+    background: var(--accent-bg);
+}
+
+.menu-item:disabled {
+    cursor: default;
+    color: var(--text-muted);
+    background: none;
+}
+
+/* A name and its keys, over whatever is hovered: see tooltip.ts. */
+.tip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 7px 5px 9px;
+    border-radius: var(--radius-md);
+    background: var(--tip-bg);
+    color: var(--tip-text);
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 18px;
+    white-space: nowrap;
+    box-shadow: 0 8px 20px -6px rgba(0, 0, 0, 0.35);
+}
+
+.tip .kbd {
+    background: transparent;
+    color: inherit;
+    box-shadow: inset 0 0 0 1px currentColor;
+    opacity: 0.8;
 }

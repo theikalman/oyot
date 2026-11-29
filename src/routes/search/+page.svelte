@@ -1,11 +1,20 @@
 <script lang="ts">
-    import { tick } from 'svelte';
+    import { tick, untrack } from 'svelte';
     import { afterNavigate } from '$app/navigation';
     import { page } from '$app/state';
     import { documents } from '$lib/stores/app';
     import { indexRevision } from '$lib/stores/derivedIndex';
-    import { openDocument, openDocumentAtTodo } from '$lib/services/navigation';
-    import { formatJournalTitle, journalTitleFor } from '$lib/calendar/calendar';
+    import { openDocument, openDocumentAtTodo, openHome } from '$lib/services/navigation';
+    import {
+        formatJournalTitle,
+        journalDateOf,
+        journalTitleFor,
+        longJournalTitle,
+        relativeDay,
+    } from '$lib/calendar/calendar';
+    import { viewport } from '$lib/utils/viewport.svelte';
+    import SearchPreview from '$lib/search/SearchPreview.svelte';
+    import Icon, { type IconName } from '$lib/components/Icon.svelte';
     import { createSearch } from '$lib/search/searchStore.svelte';
     import { createTodoIndex } from '$lib/todos/todoStore.svelte';
     import { createDocumentTags } from '$lib/tags/tagStore.svelte';
@@ -108,8 +117,81 @@
         if (isTextScope(scope) && search.more) {
             return `More than ${count} results, the best first. Another word narrows them down.`;
         }
-        return `${count} ${count === 1 ? 'result' : 'results'}`;
+        const said = `${count} ${count === 1 ? 'result' : 'results'}`;
+        return viewport.phone && isTextScope(scope) ? `${said}, titles first` : said;
     });
+
+    // A phone's Cancel: back to where Search was opened from, or to today's
+    // journal when it was the first page.
+    function cancel() {
+        if (history.length > 1) history.back();
+        else void openHome();
+    }
+
+    // How many each choice finds, for the words as they are: the counts
+    // beside All, Notes and Journals. All answers for the other two; a
+    // choice made answers for itself. Forgotten when the words change.
+    let counts = $state<Partial<Record<SearchScope, string>>>({});
+    let countedFor = '';
+    $effect(() => {
+        const words = query.trim();
+        if (status !== 'ready' && words === countedFor) return;
+        const before = words === countedFor ? untrack(() => counts) : {};
+        countedFor = words;
+        if (status !== 'ready') {
+            counts = {};
+            return;
+        }
+        const capped = isTextScope(scope) && search.more;
+        const n = (k: number) => `${k}${capped ? '+' : ''}`;
+        if (scope === 'all') {
+            counts = {
+                ...before,
+                all: n(results.length),
+                ...(capped
+                    ? {}
+                    : {
+                          notes: String(results.filter((r) => r.docType === 'note').length),
+                          journals: String(results.filter((r) => r.docType === 'journal').length),
+                      }),
+            };
+        } else {
+            counts = { ...before, [scope]: n(results.length) };
+        }
+    });
+
+    // A choice made with the pointer sends the keys back to the box, so the
+    // words can be changed straight away. One made with the keyboard leaves
+    // them on the choices, and a touch screen is left alone, where the box
+    // would bring the keyboard back up over the rows.
+    function chooseScope(next: SearchScope, event: MouseEvent) {
+        if (scope === next) return;
+        scope = next;
+        restart();
+        const button = event.currentTarget as HTMLElement;
+        if (!touch && !button.matches(':focus-visible')) box?.focus();
+    }
+
+    function iconOf(result: SearchResult): IconName {
+        if (result.kind === 'todo') return 'todos';
+        return result.docType === 'journal' ? 'journals' : 'note';
+    }
+
+    // When a result is from: a note says Note; a day says how far off it
+    // is, or its date once that is too far to count.
+    function whenOf(result: SearchResult): string {
+        if (result.docType !== 'journal') return 'Note';
+        const date = journalDateOf(result.title);
+        if (!date) return 'Journal';
+        return (
+            relativeDay(date, today) ||
+            date.toLocaleDateString(undefined, {
+                month: 'short',
+                day: 'numeric',
+                year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric',
+            })
+        );
+    }
 
     // The kind of each document is worth a word only where the rows mix
     // them.
@@ -193,17 +275,6 @@
         }
     }
 
-    // A choice made with the pointer sends the keys back to the box, so the
-    // words can be changed straight away. One made with the keyboard leaves
-    // them on the choices, where the arrow keys are moving between them, and
-    // a touch screen is left alone, where the box would bring the keyboard
-    // back up over the rows.
-    function handleScopeChange(event: Event) {
-        restart();
-        const choice = event.currentTarget as HTMLInputElement;
-        if (!touch && !choice.matches(':focus-visible')) box?.focus();
-    }
-
     // The row opened is the one the keys are on when the page comes back.
     function open(result: SearchResult) {
         selectedKey = result.key;
@@ -254,6 +325,20 @@
         }
     });
 
+    // Beside the results on a desktop: the chosen one, to read before it is
+    // opened. There a click chooses a row, and Enter, a double click or Open
+    // opens it; on a narrower screen a click opens it, as before.
+    let twoPanes = $derived(viewport.desktop);
+    let chosen = $derived(results.length > 0 ? results[selectedIndex] : null);
+    let chosenDoc = $derived(chosen ? $documents.find((d) => d.id === chosen.docId) : undefined);
+
+    function press(result: SearchResult) {
+        if (twoPanes) {
+            selectedKey = result.key;
+            box?.focus();
+        } else open(result);
+    }
+
     // Held in state rather than read at render time, so a page left open
     // overnight stops calling yesterday's journal "Today".
     let today = $state(new Date());
@@ -274,17 +359,17 @@
     // A journal by its day, as the Todos page heads one, and today's in the
     // accent colour, as everywhere a day is listed.
     function heading(result: SearchResult): string {
-        return result.docType === 'journal'
-            ? formatJournalTitle(result.title, today)
-            : result.title;
+        if (result.docType !== 'journal') return result.title;
+        const short = formatJournalTitle(result.title, today);
+        if (short === 'Today' || short === 'Yesterday') return short;
+        return (longJournalTitle(result.title) ?? result.title).replace(
+            ` ${today.getFullYear()}`,
+            '',
+        );
     }
 
     function isToday(result: SearchResult): boolean {
         return result.docType === 'journal' && result.title === journalTitleFor(today);
-    }
-
-    function kindLabel(result: SearchResult): string {
-        return result.docType === 'journal' ? 'Journal' : 'Note';
     }
 </script>
 
@@ -297,157 +382,218 @@
 
 <svelte:window onkeydown={handleWindowKeydown} />
 
-<WorkspaceShell title="Search">
-    <div class="search-page" bind:this={scroller}>
-        <div class="search-bar" bind:clientHeight={barHeight}>
-            <div class="box-wrap">
-                <svg
-                    class="box-icon"
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                >
-                    <circle cx="11" cy="11" r="7" />
-                    <path d="m20 20-3.5-3.5" />
-                </svg>
-                <input
-                    bind:this={box}
-                    bind:value={query}
-                    class="search-box"
-                    type="search"
-                    placeholder={info.placeholder}
-                    aria-label={info.placeholder}
-                    autocomplete="off"
-                    autocapitalize="off"
-                    spellcheck="false"
-                    enterkeyhint="search"
-                    oninput={restart}
-                    onkeydown={handleKeydown}
-                    onfocus={() => (boxFocused = true)}
-                    onblur={() => (boxFocused = false)}
-                />
-            </div>
+<!-- The box: at the top of the page, or on a phone the whole of its bar,
+     with Cancel beside it, as the design's phone Search has it. -->
+{#snippet searchField()}
+    <label class="field lg" class:phone={viewport.phone}>
+        <Icon name="search" size={18} />
+        <input
+            bind:this={box}
+            bind:value={query}
+            type="search"
+            placeholder={info.placeholder}
+            aria-label={info.placeholder}
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            enterkeyhint="search"
+            oninput={restart}
+            onkeydown={handleKeydown}
+            onfocus={() => (boxFocused = true)}
+            onblur={() => (boxFocused = false)}
+        />
+        {#if query}
+            <button
+                class="clear"
+                onclick={() => {
+                    query = '';
+                    restart();
+                    box?.focus();
+                }}
+                aria-label="Clear"><Icon name="x" size={16} /></button
+            >
+        {/if}
+    </label>
+{/snippet}
 
-            <div class="scopes" role="radiogroup" aria-label="What to search">
-                {#each SCOPES as option (option.id)}
-                    <label class="scope" class:active={scope === option.id}>
-                        <input
-                            type="radio"
-                            name="search-scope"
-                            value={option.id}
-                            bind:group={scope}
-                            onchange={handleScopeChange}
-                        />
-                        {option.label}
-                    </label>
-                {/each}
-            </div>
+{#snippet phoneField()}
+    {@render searchField()}
+{/snippet}
 
-            <!-- Read out as it changes, so a search says how much it found
-                 to someone who cannot see the rows come and go. -->
-            <p class="summary" aria-live="polite">{summary}</p>
-        </div>
+{#snippet phoneCancel()}
+    <button class="cancel" onclick={cancel}>Cancel</button>
+{/snippet}
 
-        {#if status === 'idle'}
-            <p class="note">{info.hint}</p>
-        {:else if status === 'failed'}
-            <p class="note error">{info.failure}</p>
-        {:else if status === 'ready' && results.length === 0}
-            <p class="note">No {info.noun} matches "{query.trim()}".</p>
-        {:else if results.length > 0}
-            <ul class="results" bind:this={list} style:--bar-height="{barHeight}px">
-                {#each results as result, i (result.key)}
-                    <li>
-                        <button
-                            class="result"
-                            class:selected={showSelection && i === selectedIndex}
-                            onclick={() => open(result)}
-                        >
-                            <span class="result-head">
-                                {#if result.kind === 'todo'}
-                                    <!-- A picture of the checkbox, not the
-                                         checkbox: this page opens the note,
-                                         it does not edit it. -->
-                                    <span class="box" aria-hidden="true">
-                                        {result.checked ? '☑' : '☐'}
-                                    </span>
-                                    <span
-                                        class="result-title todo-text"
-                                        class:done={result.checked}
+<WorkspaceShell title="Search" phoneLead={phoneField} phoneBar={phoneCancel}>
+    {#snippet tools()}
+        {#if twoPanes}<span class="hint">Titles first, then everything else</span>{/if}
+    {/snippet}
+    <div class="search-split" class:two={twoPanes}>
+        <section class="results-pane" aria-label="Results">
+            <div class="search-page" bind:this={scroller}>
+                <div class="search-bar" bind:clientHeight={barHeight}>
+                    {#if !viewport.phone}{@render searchField()}{/if}
+
+                    <div class="seg scopes" role="group" aria-label="What to search">
+                        {#each SCOPES as option (option.id)}
+                            <button
+                                class:on={scope === option.id}
+                                aria-pressed={scope === option.id}
+                                onclick={(e) => chooseScope(option.id, e)}
+                            >
+                                {option.label}
+                                {#if asked && counts[option.id] !== undefined}
+                                    <span class="n">{counts[option.id]}</span>
+                                {/if}
+                            </button>
+                        {/each}
+                    </div>
+
+                    <!-- Read out as it changes, so a search says how much it found
+                         to someone who cannot see the rows come and go. -->
+                    <p class="summary" aria-live="polite">{summary}</p>
+                </div>
+
+                {#if status === 'idle'}
+                    <p class="note">{info.hint}</p>
+                {:else if status === 'failed'}
+                    <p class="note error">{info.failure}</p>
+                {:else if status === 'ready' && results.length === 0}
+                    <p class="note">No {info.noun} matches "{query.trim()}".</p>
+                {:else if results.length > 0}
+                    <ul class="results" bind:this={list} style:--bar-height="{barHeight}px">
+                        {#each results as result, i (result.key)}
+                            <li>
+                                <button
+                                    class="sr"
+                                    class:selected={(twoPanes || showSelection) &&
+                                        i === selectedIndex}
+                                    aria-current={twoPanes && i === selectedIndex
+                                        ? 'true'
+                                        : undefined}
+                                    onclick={() => press(result)}
+                                    ondblclick={() => open(result)}
+                                >
+                                    <span class="k" aria-hidden="true"
+                                        ><Icon name={iconOf(result)} size={16} /></span
                                     >
-                                        {#each result.text as segment, s (s)}
-                                            {#if segment.kind === 'tag'}
-                                                <span class="tag-chip"
-                                                    >{@render marked(segment.runs)}</span
-                                                >
-                                            {:else}
-                                                {@render marked(segment.runs)}
-                                            {/if}
-                                        {/each}
-                                    </span>
-                                {:else}
-                                    <span class="result-title" class:today={isToday(result)}>
-                                        <!-- A journal's stored title is its
-                                             date, which its day stands for,
-                                             so there is nothing to mark in
-                                             what is shown. -->
-                                        {#if result.kind === 'document' && result.docType !== 'journal'}
-                                            {@render marked(result.titleParts)}
+                                    <span class="sr-main">
+                                        {#if result.kind === 'todo'}
+                                            <span class="t todo-text" class:done={result.checked}>
+                                                {#each result.text as segment, s (s)}
+                                                    {#if segment.kind === 'tag'}
+                                                        <span class="tag-chip"
+                                                            >{@render marked(segment.runs)}</span
+                                                        >
+                                                    {:else}
+                                                        {@render marked(segment.runs)}
+                                                    {/if}
+                                                {/each}
+                                            </span>
+                                            <span class="s" class:today={isToday(result)}
+                                                >{heading(result)}</span
+                                            >
                                         {:else}
-                                            {heading(result)}
+                                            <span class="t" class:today={isToday(result)}>
+                                                <!-- A journal's stored title is its
+                                                     date, which its day stands for,
+                                                     so there is nothing to mark in
+                                                     what is shown. -->
+                                                {#if result.kind === 'document' && result.docType !== 'journal'}
+                                                    {@render marked(result.titleParts)}
+                                                {:else}
+                                                    {heading(result)}
+                                                {/if}
+                                            </span>
+                                            {#if result.kind === 'document'}
+                                                {#if result.inEmail !== null}
+                                                    <span class="s"
+                                                        >In an attached email: {result.inEmail}</span
+                                                    >
+                                                {/if}
+                                                {#if result.snippet.length > 0}
+                                                    <span class="s snippet"
+                                                        >{@render marked(result.snippet)}</span
+                                                    >
+                                                {/if}
+                                            {:else}
+                                                <span class="s tags">
+                                                    {#each result.tags as tag (tag.name)}
+                                                        <span class="tag-chip"
+                                                            >{@render marked(tag.runs)}</span
+                                                        >
+                                                    {/each}
+                                                </span>
+                                            {/if}
                                         {/if}
                                     </span>
-                                {/if}
-                                {#if showKind}
-                                    <span class="result-kind">{kindLabel(result)}</span>
-                                {/if}
-                            </span>
-
-                            {#if result.kind === 'todo'}
-                                <span class="result-where" class:today={isToday(result)}>
-                                    {heading(result)}
-                                </span>
-                            {:else if result.kind === 'document'}
-                                {#if result.inEmail !== null}
-                                    <span class="result-where">
-                                        In an attached email: {result.inEmail}
-                                    </span>
-                                {/if}
-                                {#if result.snippet.length > 0}
-                                    <span class="result-snippet">
-                                        {@render marked(result.snippet)}
-                                    </span>
-                                {/if}
-                            {:else}
-                                <span class="result-tags">
-                                    {#each result.tags as tag (tag.name)}
-                                        <span class="tag-chip">{@render marked(tag.runs)}</span>
-                                    {/each}
-                                </span>
-                            {/if}
-                        </button>
-                    </li>
-                {/each}
-            </ul>
+                                    {#if showKind || result.docType === 'journal'}
+                                        <span class="when">{whenOf(result)}</span>
+                                    {/if}
+                                </button>
+                            </li>
+                        {/each}
+                    </ul>
+                {/if}
+            </div>
+            {#if twoPanes && results.length > 0}
+                <div class="keys-foot">
+                    <span><span class="kbd">↑</span> <span class="kbd">↓</span> move</span>
+                    <span><span class="kbd">Enter</span> open</span>
+                    <span><span class="kbd">Esc</span> clear</span>
+                </div>
+            {/if}
+        </section>
+        {#if twoPanes}
+            <SearchPreview
+                docId={chosen?.docId ?? null}
+                query={scope === 'tags' ? '' : query}
+                pinned={chosenDoc?.pinned ?? false}
+                onOpen={() => chosen && open(chosen)}
+            />
         {/if}
     </div>
 </WorkspaceShell>
 
 <style>
+    .hint {
+        font-size: 12.5px;
+        color: var(--text-muted);
+    }
+
+    .search-split {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+    }
+
+    .results-pane {
+        flex: 1;
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .two .results-pane {
+        flex: none;
+        width: 560px;
+        border-right: 1px solid var(--border-color);
+    }
+
     .search-page {
         flex: 1;
+        min-height: 0;
         overflow-y: auto;
         padding: 0 40px 48px;
     }
 
     .search-page > :global(*) {
         max-width: 760px;
+    }
+
+    .two .search-page {
+        padding: 0 10px 24px;
     }
 
     @media (max-width: 640px) {
@@ -457,124 +603,57 @@
     }
 
     /* Held at the top while the rows scroll under it, so what was typed is
-       in sight while the arrow keys go down a long list. Its top padding is
-       the page's, which a sticky bar could not stick inside. */
+       in sight while the arrow keys go down a long list. */
     .search-bar {
         position: sticky;
         top: 0;
         z-index: 1;
         display: flex;
         flex-direction: column;
-        gap: 10px;
-        padding: 20px 0 6px;
+        gap: 12px;
+        padding: 18px 0 6px;
         background: var(--bg-primary);
     }
 
-    .box-wrap {
-        position: relative;
+    .two .search-bar {
+        padding: 18px 8px 6px;
     }
 
-    .box-icon {
-        position: absolute;
-        top: 50%;
-        left: 14px;
-        transform: translateY(-50%);
-        color: var(--text-muted);
-        pointer-events: none;
-    }
-
-    .search-box {
-        width: 100%;
-        box-sizing: border-box;
-        height: 46px;
-        padding: 0 14px 0 42px;
-        font-size: 16px;
-        font-family: inherit;
-        color: var(--text-primary);
-        background: var(--code-bg);
+    .clear {
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        padding: 0;
         border: none;
-        border-radius: 12px;
-        box-shadow: inset 0 0 0 1px var(--border-color);
-    }
-
-    .search-box::placeholder {
-        color: var(--text-muted);
-    }
-
-    .search-box:focus {
-        outline: none;
-        background: var(--bg-raised);
-        box-shadow:
-            inset 0 0 0 1px var(--accent-color),
-            0 0 0 4px var(--accent-bg);
-    }
-
-    /* One segmented switch, as Read and Edit are. */
-    .scopes {
-        display: inline-flex;
-        align-self: flex-start;
-        flex-wrap: wrap;
-        gap: 2px;
-        padding: 2px;
-        border-radius: 10px;
-        background: var(--code-bg);
-        box-shadow: inset 0 0 0 1px var(--border-color);
-    }
-
-    .scope {
-        position: relative;
-        padding: 0 12px;
         border-radius: var(--radius-md);
-        color: var(--text-secondary);
-        font-size: 13px;
-        font-weight: 550;
-        line-height: 28px;
+        background: none;
+        color: var(--text-muted);
         cursor: pointer;
-        user-select: none;
-        -webkit-tap-highlight-color: transparent;
     }
 
-    /* The radio is what the keyboard and a screen reader use; the pill is
-       what is seen. */
-    .scope input {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        margin: 0;
-        opacity: 0;
-        pointer-events: none;
-    }
-
-    .scope:has(input:focus-visible) {
-        outline: 2px solid var(--accent-color);
-        outline-offset: 2px;
-    }
-
-    @media (hover: hover) {
-        .scope:hover {
-            color: var(--text-primary);
-        }
-    }
-
-    .scope.active,
-    .scope.active:hover {
-        background: var(--bg-raised);
+    .clear:hover {
+        background: var(--bg-hover);
         color: var(--text-primary);
-        box-shadow:
-            0 0 0 1px var(--border-color),
-            0 1px 2px rgba(0, 0, 0, 0.07);
+    }
+
+    .scopes {
+        align-self: flex-start;
+        max-width: 100%;
+        overflow-x: auto;
+        scrollbar-width: none;
     }
 
     .summary {
-        min-height: 20px;
         margin: 0;
-        font-size: 13px;
-        line-height: 20px;
-        color: var(--text-secondary);
+        min-height: 18px;
+        font-size: 12.5px;
+        color: var(--text-muted);
+        font-variant-numeric: tabular-nums;
     }
 
     .note {
-        margin: 16px 0;
+        margin: 16px 2px;
         font-size: 14px;
         color: var(--text-muted);
         line-height: 1.6;
@@ -588,119 +667,131 @@
         margin: 0;
         padding: 0;
         list-style: none;
-    }
-
-    /* A row the arrow keys bring into view stops below the bar, not under
-       it. */
-    .results > li {
-        scroll-margin-top: calc(var(--bar-height, 0px) + 4px);
-        scroll-margin-bottom: 4px;
-    }
-
-    .result {
         display: flex;
         flex-direction: column;
-        gap: 2px;
-        width: 100%;
-        padding: 10px 12px;
-        text-align: left;
-        background: transparent;
-        border: none;
-        border-radius: 10px;
-        cursor: pointer;
-        color: var(--text-primary);
-        font-family: inherit;
+        gap: 1px;
     }
 
-    .result:hover {
+    .results > li {
+        /* A row brought into view by the keys clears the bar held over them. */
+        scroll-margin-top: calc(var(--bar-height) + 8px);
+    }
+
+    .sr {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        width: 100%;
+        padding: 10px 12px;
+        border: none;
+        border-radius: 10px;
+        background: none;
+        color: var(--text-primary);
+        text-align: left;
+        cursor: pointer;
+        font: inherit;
+    }
+
+    .sr:hover {
         background: var(--bg-hover);
     }
 
-    .result.selected {
+    .sr.selected {
         background: var(--accent-bg);
         box-shadow: inset 0 0 0 1px var(--accent-color);
     }
 
-    .result-head {
-        display: flex;
-        align-items: baseline;
-        gap: 8px;
-        width: 100%;
-        min-width: 0;
+    .k {
+        width: 28px;
+        height: 28px;
+        flex-shrink: 0;
+        display: grid;
+        place-items: center;
+        margin-top: 1px;
+        border-radius: var(--radius-md);
+        background: var(--code-bg);
+        box-shadow: inset 0 0 0 1px var(--border-color);
+        color: var(--text-secondary);
     }
 
-    .result-title {
+    .sr.selected .k {
+        background: var(--info-bg);
+        color: var(--info-text);
+        box-shadow: none;
+    }
+
+    .sr-main {
         flex: 1;
         min-width: 0;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .t {
         font-size: 14px;
-        font-weight: 500;
-        line-height: 1.5;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        font-weight: 550;
+        line-height: 20px;
+        overflow-wrap: anywhere;
     }
 
-    .result-title.today,
-    .result-where.today {
-        color: var(--accent-color);
+    .t.today,
+    .s.today {
+        color: var(--info-text);
     }
 
-    /* A task's words are what it is, so they wrap rather than being cut
-       short, as they do on the Todos page. */
-    .result-title.todo-text {
-        font-weight: 400;
-        white-space: normal;
-    }
-
-    .result-title.todo-text.done {
+    .todo-text.done {
         color: var(--text-muted);
         text-decoration: line-through;
     }
 
-    .box {
-        flex-shrink: 0;
-        font-size: 14px;
-        color: var(--text-secondary);
-    }
-
-    .result-kind {
-        flex-shrink: 0;
-        font-size: 11px;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
+    .s {
+        margin-top: 1px;
+        font-size: 13px;
+        line-height: 18px;
         color: var(--text-muted);
     }
 
-    .result-snippet {
-        font-size: 13px;
-        line-height: 1.5;
-        color: var(--text-secondary);
-        overflow: hidden;
+    .snippet {
         display: -webkit-box;
         -webkit-line-clamp: 2;
         line-clamp: 2;
         -webkit-box-orient: vertical;
+        overflow: hidden;
     }
 
-    .result-where {
+    .two .snippet {
+        -webkit-line-clamp: 1;
+        line-clamp: 1;
+    }
+
+    .tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-top: 4px;
+    }
+
+    .when {
+        flex-shrink: 0;
+        margin-top: 2px;
+        padding-left: 8px;
+        font-size: 12px;
+        color: var(--text-muted);
+        white-space: nowrap;
+    }
+
+    .keys-foot {
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        height: 40px;
+        padding: 0 20px;
+        border-top: 1px solid var(--border-color);
         font-size: 12px;
         color: var(--text-muted);
     }
 
-    /* Under the checkbox's picture, in line with the task's words. */
-    .result-head:has(.box) + .result-where {
-        padding-left: 22px;
-    }
-
-    .result-tags {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
-        margin-top: 2px;
-    }
-
-    /* The editor's tag chip (EditorInstance.svelte), as the Todos page draws
-       one, so a tag reads here the way it does in the note it came from. */
     .tag-chip {
         background-color: var(--code-bg);
         color: var(--text-secondary);
@@ -714,8 +805,8 @@
 
     /* A hovered row is the chip's own grey, which would leave only its
        outline. */
-    .result:hover .tag-chip,
-    .result.selected .tag-chip {
+    .sr:hover .tag-chip,
+    .sr.selected .tag-chip {
         background-color: var(--bg-primary);
     }
 
@@ -737,24 +828,106 @@
        bigger. The box's text is 16px, below which iOS zooms the page in on
        a field as it is tapped. */
     @media (pointer: coarse) {
-        .scope::after {
-            content: '';
-            position: absolute;
-            inset: -9px -4px;
+        .scopes button {
+            height: 34px;
         }
 
-        .search-box {
+        .field input {
             font-size: 16px;
         }
     }
 
     @media (max-width: 640px) {
+        .search-bar {
+            padding-top: 12px;
+        }
+    }
+
+    /* ── A phone ── */
+    .field.phone {
+        flex: 1;
+        min-width: 0;
+        height: 44px;
+        margin-left: 8px;
+    }
+
+    .cancel {
+        flex-shrink: 0;
+        height: 44px;
+        padding: 0 6px 0 10px;
+        border: none;
+        background: none;
+        color: var(--info-text);
+        font-size: 15px;
+        font-weight: 550;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    /* The choices as chips, scrolling sideways. */
+    @media (max-width: 699px) {
+        .scopes {
+            align-self: stretch;
+            gap: 8px;
+            padding: 0;
+            background: none;
+            box-shadow: none;
+        }
+
+        .scopes button {
+            flex: none;
+            height: 34px;
+            padding: 0 14px;
+            border-radius: 999px;
+            background: var(--code-bg);
+            box-shadow: inset 0 0 0 1px var(--border-color);
+            font-size: 14px;
+        }
+
+        .scopes button.on {
+            background: var(--btn-primary-bg);
+            color: var(--on-accent);
+            box-shadow: none;
+        }
+
+        .scopes button.on .n {
+            color: inherit;
+            opacity: 0.75;
+        }
+
         .search-page {
-            padding: 0 16px 24px;
+            padding: 0 0 120px;
         }
 
         .search-bar {
-            padding-top: 12px;
+            padding: 8px 16px 0;
+        }
+
+        .results {
+            gap: 0;
+        }
+
+        .sr {
+            padding: 12px 20px;
+            border-radius: 0;
+        }
+
+        .results > li + li .sr {
+            box-shadow: 0 -1px 0 var(--border-color);
+        }
+
+        .t {
+            font-size: 15.5px;
+            font-weight: 600;
+        }
+
+        .s {
+            font-size: 14px;
+            line-height: 20px;
+        }
+
+        .k {
+            width: 32px;
+            height: 32px;
         }
     }
 </style>

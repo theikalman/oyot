@@ -6,6 +6,7 @@
     import { changeableShortcut, type ChangeableShortcut } from '$lib/keyboard/shortcuts';
     import { toasts } from '$lib/services/toast';
     import Keys from '$lib/help/Keys.svelte';
+    import { NEW_SHORTCUTS } from '$lib/keyboard/findShortcut';
 
     // One shortcut on the Keyboard shortcuts page: the keys that do it now,
     // and a way to give it others. Change listens for the next keys pressed,
@@ -26,6 +27,7 @@
     const command = customShortcuts.command;
     let keys = $derived(customShortcuts.keysFor(shortcut.id));
     let changed = $derived(customShortcuts.isChanged(shortcut.id));
+    let isNew = $derived(NEW_SHORTCUTS.includes(shortcut.id));
 
     // Keys chosen that another shortcut has, while asking whether to take them.
     let asking = $state<{ keys: string[]; conflicts: Conflict[] } | null>(null);
@@ -200,63 +202,63 @@
     }
 </script>
 
-<div class="shortcut-row" class:active>
-    <div class="shortcut-info">
-        <span class="shortcut-name">{shortcut.action}</span>
-        {#if changed && !active}
-            <span class="shortcut-normally">
-                Normally <Keys keys={shortcut.keys} {command} />
-            </span>
-        {/if}
-    </div>
+<div class="kr" class:active class:rec={recording}>
+    <span class="a">{shortcut.action}</span>
+    {#if isNew}<span class="badge accent">New</span>{/if}
+    {#if changed && !active}<span class="badge">Changed</span>{/if}
 
-    <div class="shortcut-controls">
-        {#if recording}
+    {#if recording}
+        <button
+            class="rec-pill"
+            bind:this={recorder}
+            onkeydown={handleKeydown}
+            onkeyup={handleKeyup}
+            onblur={handleBlur}
+            aria-label="New keys for {shortcut.action}"
+            aria-describedby="shortcut-hint-{shortcut.id}"
+        >
+            <span class="rec-dot" aria-hidden="true"></span>{held || 'Press the new keys'}
+        </button>
+        <span class="acts">
             <button
-                class="recorder"
-                bind:this={recorder}
-                onkeydown={handleKeydown}
-                onkeyup={handleKeyup}
-                onblur={handleBlur}
-                aria-label="New keys for {shortcut.action}"
-                aria-describedby="shortcut-hint-{shortcut.id}"
+                class="btn ghost sm"
+                bind:this={cancelButton}
+                onclick={finish}
+                onblur={handleBlur}>Cancel</button
             >
-                {held || 'Press the keys…'}
-            </button>
-            <button class="row-btn" bind:this={cancelButton} onclick={finish} onblur={handleBlur}
-                >Cancel</button
-            >
-        {:else}
-            <span class="shortcut-keys">
-                {#if asking}
-                    <Keys keys={asking.keys} {command} />
-                {:else if keys.length > 0}
-                    <Keys {keys} {command} />
-                {:else}
-                    <span class="no-keys">None</span>
-                {/if}
-            </span>
+        </span>
+    {:else}
+        <span class="keys">
+            {#if asking}
+                <Keys keys={asking.keys} {command} />
+            {:else if keys.length > 0}
+                <Keys {keys} {command} />
+            {:else}
+                <span class="no-keys">None</span>
+            {/if}
+        </span>
+        <span class="acts">
             {#if !asking}
                 {#if changed}
                     <button
-                        class="row-btn"
+                        class="btn ghost sm"
                         onclick={reset}
                         aria-label="Reset {shortcut.action} to {labelOf(shortcut.keys)}"
-                        title="Back to {labelOf(shortcut.keys)}">Reset</button
+                        >Reset to {labelOf(shortcut.keys)}</button
                     >
                 {/if}
                 <button
-                    class="row-btn"
+                    class="btn sm change"
                     bind:this={changeButton}
                     onclick={start}
                     aria-label="Change the shortcut for {shortcut.action}">Change</button
                 >
             {/if}
-        {/if}
-    </div>
+        </span>
+    {/if}
 
     {#if recording}
-        <p class="shortcut-note" class:refused={refusal !== null} id="shortcut-hint-{shortcut.id}">
+        <p class="note" class:refused={refusal !== null} id="shortcut-hint-{shortcut.id}">
             {#if refusal}
                 {refusal}
             {:else}
@@ -265,79 +267,62 @@
         </p>
     {:else if asking}
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-        <div
-            class="shortcut-ask"
-            role="group"
-            aria-label="Take the keys?"
-            onkeydown={handleAskKeydown}
-        >
-            <p class="shortcut-note">
+        <div class="ask" role="group" aria-label="Take the keys?" onkeydown={handleAskKeydown}>
+            <p class="note">
                 {#each asking.conflicts as conflict (conflict.id)}{describe(conflict)}
                 {/each}
             </p>
             <div class="ask-buttons">
                 <button
-                    class="row-btn primary"
+                    class="btn primary sm"
                     bind:this={confirmButton}
                     onclick={() => save(asking!.keys)}
                     >{asking.keys.length === 1 ? 'Use it here' : 'Use them here'}</button
                 >
-                <button class="row-btn" onclick={finish}>Cancel</button>
+                <button class="btn sm" onclick={finish}>Cancel</button>
             </div>
         </div>
     {/if}
 </div>
 
 <style>
-    .shortcut-row {
+    .kr {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        justify-content: space-between;
         gap: 8px 12px;
-        padding: 12px 16px;
+        min-height: 48px;
+        padding: 8px 10px 8px 16px;
     }
 
-    .shortcut-row + :global(.shortcut-row) {
+    .kr + :global(.kr) {
         border-top: 1px solid var(--border-color);
     }
 
+    @media (hover: hover) {
+        .kr:hover {
+            background: var(--bg-hover);
+        }
+    }
+
     /* The row being changed stands out from the card it is on. */
-    .shortcut-row.active {
-        background: var(--bg-primary);
+    .kr.active {
+        background: var(--accent-bg);
     }
 
-    /* Narrow enough that a row fits one line on a phone, the name wrapping
-       within it; a row with Reset as well takes two. */
-    .shortcut-info {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        min-width: 0;
+    .kr.rec .a {
+        font-weight: 550;
+    }
+
+    .a {
         flex: 1 1 120px;
-    }
-
-    .shortcut-name {
-        font-size: 15px;
-        font-weight: 500;
+        min-width: 0;
+        font-size: 14px;
         color: var(--text-primary);
     }
 
-    .shortcut-normally {
-        font-size: 12px;
-        color: var(--text-muted);
-    }
-
-    .shortcut-controls {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        margin-left: auto;
-    }
-
-    .shortcut-keys {
-        min-width: 48px;
-        text-align: right;
+    .keys {
+        white-space: nowrap;
     }
 
     .no-keys {
@@ -345,70 +330,78 @@
         color: var(--text-muted);
     }
 
-    .row-btn {
-        min-height: 36px;
-        padding: 6px 14px;
-        background: var(--bg-primary);
-        border: 1px solid var(--border-color);
-        border-radius: 8px;
-        font-size: 13px;
-        font-weight: 500;
-        color: var(--text-primary);
-        cursor: pointer;
-        transition: background-color 0.15s;
-        white-space: nowrap;
-    }
-
-    .row-btn:hover {
-        background: var(--bg-hover);
-    }
-
-    .row-btn.primary {
-        background: var(--btn-primary-bg);
-        border-color: var(--btn-primary-bg);
-        color: var(--on-accent);
-    }
-
-    .row-btn.primary:hover {
-        background: var(--btn-primary-hover);
-    }
-
-    /* Listening: the one place keys go, so it looks like a field. */
-    .recorder {
+    .acts {
         min-width: 150px;
-        min-height: 36px;
-        padding: 6px 12px;
-        background: var(--bg-primary);
-        border: 2px solid var(--accent-color);
+        display: flex;
+        justify-content: flex-end;
+        gap: 4px;
+    }
+
+    .btn.sm {
+        height: 28px;
+        padding: 0 10px;
+    }
+
+    /* Change shows on the row under the pointer, or with focus in it. A
+       finger has no hover, so there it always shows. */
+    @media (hover: hover) {
+        .change {
+            opacity: 0;
+        }
+
+        .kr:hover .change,
+        .kr:focus-within .change {
+            opacity: 1;
+        }
+    }
+
+    /* Listening: the one place keys go. */
+    .rec-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 28px;
+        padding: 0 10px;
+        border: none;
         border-radius: 8px;
-        font-family: inherit;
-        font-size: 14px;
+        background: var(--bg-raised);
+        box-shadow:
+            0 0 0 1.5px var(--accent-color),
+            0 0 0 4px var(--accent-bg);
+        font: inherit;
+        font-size: 12.5px;
         color: var(--text-secondary);
         cursor: default;
-        text-align: center;
     }
 
-    .recorder:focus-visible {
+    .rec-pill:focus-visible {
         outline: none;
-        box-shadow: 0 0 0 3px var(--accent-bg);
     }
 
-    .shortcut-note {
+    .rec-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--status-error);
+    }
+
+    .note {
         flex-basis: 100%;
-        margin: 0;
+        margin: 0 0 4px;
         font-size: 13px;
         color: var(--text-secondary);
     }
 
-    .shortcut-note.refused {
-        color: var(--status-error);
+    .note.refused {
+        color: var(--error-text);
     }
 
-    .shortcut-ask {
+    .ask {
         flex-basis: 100%;
         display: flex;
         flex-direction: column;
         gap: 8px;
+        padding-bottom: 4px;
     }
 
     .ask-buttons {
@@ -419,9 +412,9 @@
 
     /* A phone or a tablet, where buttons are pressed with a finger. */
     @media (pointer: coarse) {
-        .row-btn,
-        .recorder {
-            min-height: 44px;
+        .btn.sm,
+        .rec-pill {
+            height: 40px;
         }
     }
 </style>

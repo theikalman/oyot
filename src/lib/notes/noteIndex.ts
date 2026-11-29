@@ -67,20 +67,6 @@ export function filterNotes(
     );
 }
 
-/**
- * What a row says about a note, spelled out the way the journal index spells
- * out a day: a bare number leaves the reader to work out what is being counted.
- */
-export function noteStatus(note: DocumentSummary): string {
-    if (!note.has_content) return 'Nothing written yet';
-    const open = Math.max(note.todo_count - note.completed_todo_count, 0);
-    if (open > 0) return open === 1 ? '1 open todo' : `${open} open todos`;
-    if (note.todo_count > 0) {
-        return note.todo_count === 1 ? '1 todo, done' : `${note.todo_count} todos, all done`;
-    }
-    return '';
-}
-
 /** The orders the Notes page can list notes in, as it offers them. */
 export const NOTE_ORDERS = ['name', 'created', 'edited'] as const;
 
@@ -154,6 +140,23 @@ export function editedLabel(ms: number, now: Date): string {
     if (days < 7) return `${days} days ago`;
     const label = `${SHORT_MONTHS[day.getMonth()]} ${day.getDate()}`;
     return day.getFullYear() === now.getFullYear() ? label : `${label}, ${day.getFullYear()}`;
+}
+
+/**
+ * When a document was last edited, as a document's head says it: "Edited
+ * just now", "Edited 2 minutes ago", "Edited 3 hours ago" within today, then
+ * the day the way a row says it ("Edited yesterday", "Edited Oct 11").
+ */
+export function editedAgo(ms: number, now: Date): string {
+    const minutes = Math.floor((now.getTime() - ms) / 60_000);
+    if (minutes < 1) return 'Edited just now';
+    if (minutes < 60) return `Edited ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ago`;
+    const day = editedLabel(ms, now);
+    if (day === 'Today') {
+        const hours = Math.floor(minutes / 60);
+        return `Edited ${hours} ${hours === 1 ? 'hour' : 'hours'} ago`;
+    }
+    return `Edited ${day === 'Yesterday' ? 'yesterday' : day}`;
 }
 
 /** How many todos in a note are still open. */
