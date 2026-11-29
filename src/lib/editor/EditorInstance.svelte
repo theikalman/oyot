@@ -129,6 +129,10 @@
     let describing = $state.raw<ImageAltRequest | null>(null);
     // The HTML shown as a page at full size, when there is some.
     let viewingHtml = $state.raw<HtmlViewRequest | null>(null);
+    // Where the link under the pointer goes, shown in the corner as a
+    // browser's status bar would. The app's window has no status bar, so a
+    // link was otherwise followed without knowing where to.
+    let hoveredHref = $state.raw<string | null>(null);
 
     async function initializeEditor() {
         const docId: string | null = document?.id ?? null;
@@ -154,6 +158,7 @@
         if (editor) {
             // A picker belongs to the editor it inserts into; see onDestroy.
             closeAnyPicker();
+            hoveredHref = null;
             editor.destroy();
             editor = null;
         }
@@ -231,6 +236,8 @@
         ed.view.dom.addEventListener(IMAGE_ALT_EVENT, handleImageAlt);
         ed.view.dom.addEventListener(HTML_VIEW_EVENT, handleHtmlView);
         ed.view.dom.addEventListener(EMAIL_VIEW_EVENT, handleEmailView);
+        ed.view.dom.addEventListener('pointerover', handleLinkOver);
+        ed.view.dom.addEventListener('pointerout', handleLinkOut);
 
         // These register into a module-level registry, not into `ed`. They
         // took an editor argument that none of them used.
@@ -429,6 +436,19 @@
         }
     }
 
+    // Only a mouse or pen hovers. A finger's tap reports a pointerover too,
+    // and would leave the address on screen after the tap.
+    function handleLinkOver(e: PointerEvent) {
+        if (e.pointerType === 'touch') return;
+        const link = (e.target as Element | null)?.closest?.('a[href]');
+        hoveredHref = link?.getAttribute('href') || null;
+    }
+
+    function handleLinkOut(e: PointerEvent) {
+        const next = (e.relatedTarget as Element | null)?.closest?.('a[href]');
+        if (!next) hoveredHref = null;
+    }
+
     function handleImageView(e: Event) {
         viewing = (e as CustomEvent<ImageViewRequest>).detail;
     }
@@ -509,6 +529,8 @@
             editor.view.dom.removeEventListener(IMAGE_ALT_EVENT, handleImageAlt);
             editor.view.dom.removeEventListener(HTML_VIEW_EVENT, handleHtmlView);
             editor.view.dom.removeEventListener(EMAIL_VIEW_EVENT, handleEmailView);
+            editor.view.dom.removeEventListener('pointerover', handleLinkOver);
+            editor.view.dom.removeEventListener('pointerout', handleLinkOut);
             // The document-link and tag pickers are mounted on the page, not
             // in the editor, so destroying the editor left one open. On the
             // next page it still took every key typed there, into an editor
@@ -535,6 +557,9 @@
         {@render head?.()}
         <div bind:this={element}></div>
     </div>
+    {#if hoveredHref}
+        <div class="link-status" role="status">{hoveredHref}</div>
+    {/if}
 </div>
 
 {#if viewing}
@@ -561,6 +586,26 @@
         overflow: hidden;
         background: var(--bg-primary);
         color: var(--text-primary);
+    }
+
+    /* The address of the link under the pointer, in the bottom corner where a
+       browser shows it. Never in the way: clicks pass through it. */
+    .link-status {
+        position: absolute;
+        left: 12px;
+        bottom: calc(12px + var(--safe-bottom));
+        z-index: 40;
+        max-width: min(560px, calc(100% - 24px));
+        padding: 4px 10px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        background: var(--bg-raised);
+        color: var(--text-secondary);
+        border-radius: var(--radius-md);
+        box-shadow: var(--shadow-pop);
+        font-size: 12.5px;
+        pointer-events: none;
     }
 
     .loading-editor {
