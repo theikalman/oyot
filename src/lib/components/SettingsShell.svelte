@@ -42,6 +42,8 @@
          */
         onPull?: () => Promise<void>;
         pullLabel?: string;
+        /** Beside the title on a wider screen, such as a field to find with. */
+        aside?: Snippet;
         children: Snippet;
     }
 
@@ -52,6 +54,7 @@
         phoneDescription,
         onPull,
         pullLabel = 'Checking',
+        aside,
         children,
     }: Props = $props();
 
@@ -239,10 +242,15 @@
                         {/if}
                     </div>
                 {:else}
-                    <h2 class="page-title">{title}</h2>
-                    {#if description}
-                        <p class="page-desc">{description}</p>
-                    {/if}
+                    <div class="page-head">
+                        <div class="page-name">
+                            <h2 class="page-title">{title}</h2>
+                            {#if description}
+                                <p class="page-desc">{description}</p>
+                            {/if}
+                        </div>
+                        {@render aside?.()}
+                    </div>
                 {/if}
                 {@render children()}
             </div>
@@ -525,9 +533,17 @@
         margin-top: 28px;
     }
 
-    .content > :global(*:nth-child(2):not(.page-desc)),
-    .content > .page-desc + :global(*) {
-        margin-top: 24px;
+    .page-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        gap: 12px;
+        margin-bottom: 24px;
+    }
+
+    .page-name {
+        flex: 1 1 240px;
+        min-width: 0;
     }
 
     @media (max-width: 699px) {

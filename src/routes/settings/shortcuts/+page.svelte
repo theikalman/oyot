@@ -6,6 +6,8 @@
     import { toasts } from '$lib/services/toast';
     import { isMobile } from '$lib/utils/platform';
     import { ShortcutRow } from '$lib/settings';
+    import { matchesShortcut } from '$lib/keyboard/findShortcut';
+    import Icon from '$lib/components/Icon.svelte';
 
     // Giving shortcuts keys of the user's own (ADR 0035). Each group of the
     // help page's list that has any shortcut that can be changed, with just
@@ -17,6 +19,19 @@
         ...group,
         shortcuts: group.shortcuts.filter((s): s is ChangeableShortcut => s.id !== undefined),
     })).filter((group) => group.shortcuts.length > 0);
+
+    // What the Find field holds: rows whose action or keys answer it.
+    let query = $state('');
+    let shown = $derived(
+        groups
+            .map((group) => ({
+                ...group,
+                shortcuts: group.shortcuts.filter((s) =>
+                    matchesShortcut(query, s.action, customShortcuts.keysFor(s.id), command),
+                ),
+            }))
+            .filter((group) => group.shortcuts.length > 0),
+    );
 
     // The row being changed. One at a time, so there is only ever one place
     // the keys pressed are going.
@@ -60,6 +75,11 @@
         await stopAsking();
     }
 
+    // "Anywhere, unless a dialog is open" after the group's name.
+    function lowerFirst(text: string): string {
+        return text.charAt(0).toLowerCase() + text.slice(1);
+    }
+
     // A Tauri command rejects with a string, not an Error.
     function message(error: unknown): string {
         if (typeof error === 'string') return error;
@@ -67,141 +87,126 @@
     }
 </script>
 
-<SettingsShell title="Keyboard shortcuts">
-    <div class="settings-page">
-        <p class="intro">
-            Press Change beside a shortcut, then the keys you want for it. A shortcut uses {command
-                ? '⌘ or ⌃'
-                : 'Ctrl'}, so it never types into a note. These keys are for this device only.
-            {#if isMobile}On a phone or tablet, shortcuts need a keyboard attached.{/if}
-        </p>
+<SettingsShell
+    title="Keyboard shortcuts"
+    description="Press Change, then press the keys you want. For this device only."
+>
+    {#snippet aside()}
+        <label class="field find">
+            <Icon name="search" size={16} />
+            <input
+                type="search"
+                placeholder="Find a shortcut"
+                aria-label="Find a shortcut"
+                bind:value={query}
+            />
+        </label>
+    {/snippet}
 
-        {#each groups as group (group.id)}
-            <section class="settings-section" aria-labelledby="group-{group.id}">
-                <h2 class="section-title" id="group-{group.id}">{group.title}</h2>
-                <p class="section-where">{group.where}</p>
-                <div class="section-card">
-                    {#each group.shortcuts as shortcut (shortcut.id)}
-                        <ShortcutRow
-                            {shortcut}
-                            active={activeId === shortcut.id}
-                            onStart={() => (activeId = shortcut.id)}
-                            onEnd={() => {
-                                if (activeId === shortcut.id) activeId = null;
-                            }}
-                            announce={(text) => (announcement = text)}
-                        />
-                    {/each}
-                </div>
-            </section>
-        {/each}
+    <p class="intro">
+        A shortcut uses {command ? '⌘ or ⌃' : 'Ctrl'}, so it never types into a note.
+        {#if isMobile}On a phone or tablet, shortcuts need a keyboard attached.{/if}
+    </p>
 
-        <section class="settings-section">
-            <div class="section-card">
-                <div class="setting-row">
-                    <div class="setting-info">
-                        <span class="setting-label">Reset all shortcuts</span>
-                        <span class="setting-desc">
-                            {#if confirmingReset}
-                                Give every shortcut its own keys back?
-                            {:else if changedCount > 0}
-                                {changedCount} changed. Give every shortcut its own keys back.
-                            {:else}
-                                Every shortcut has its own keys.
-                            {/if}
-                        </span>
-                    </div>
-                    {#if confirmingReset}
-                        <div class="reset-buttons">
-                            <button class="action-btn danger" onclick={resetAll}>Reset all</button>
-                            <button
-                                class="action-btn"
-                                bind:this={cancelResetButton}
-                                onclick={stopAsking}
-                            >
-                                Cancel
-                            </button>
-                        </div>
-                    {:else}
-                        <!-- aria-disabled rather than disabled, so it keeps focus
-                         once the reset it did leaves nothing to reset. -->
-                        <button
-                            class="action-btn"
-                            bind:this={resetButton}
-                            onclick={askReset}
-                            aria-disabled={changedCount === 0}
-                        >
-                            Reset all…
-                        </button>
-                    {/if}
-                </div>
+    {#each shown as group (group.id)}
+        <section aria-labelledby="group-{group.id}">
+            <h2 class="set-h" id="group-{group.id}">
+                {group.title}<span class="where">{lowerFirst(group.where)}</span>
+            </h2>
+            <div class="card rows">
+                {#each group.shortcuts as shortcut (shortcut.id)}
+                    <ShortcutRow
+                        {shortcut}
+                        active={activeId === shortcut.id}
+                        onStart={() => (activeId = shortcut.id)}
+                        onEnd={() => {
+                            if (activeId === shortcut.id) activeId = null;
+                        }}
+                        announce={(text) => (announcement = text)}
+                    />
+                {/each}
             </div>
         </section>
+    {:else}
+        <p class="none">No shortcut matches "{query.trim()}".</p>
+    {/each}
 
-        <p class="visually-hidden" aria-live="polite">{announcement}</p>
-    </div>
+    <section>
+        <div class="card">
+            <div class="srow wrap">
+                <div class="grow">
+                    <div class="lbl">Reset all shortcuts</div>
+                    <div class="desc">
+                        {#if confirmingReset}
+                            Give every shortcut its own keys back?
+                        {:else if changedCount > 0}
+                            {changedCount} changed. Give every shortcut its own keys back.
+                        {:else}
+                            Every shortcut has its own keys.
+                        {/if}
+                    </div>
+                </div>
+                {#if confirmingReset}
+                    <div class="reset-buttons">
+                        <button class="btn danger" onclick={resetAll}>Reset all</button>
+                        <button class="btn" bind:this={cancelResetButton} onclick={stopAsking}>
+                            Cancel
+                        </button>
+                    </div>
+                {:else}
+                    <!-- aria-disabled rather than disabled, so it keeps focus
+                         once the reset it did leaves nothing to reset. -->
+                    <button
+                        class="btn"
+                        bind:this={resetButton}
+                        onclick={askReset}
+                        aria-disabled={changedCount === 0}
+                    >
+                        Reset all…
+                    </button>
+                {/if}
+            </div>
+        </div>
+    </section>
+
+    <p class="visually-hidden" aria-live="polite">{announcement}</p>
 </SettingsShell>
 
 <style>
-    .settings-page {
-        display: block;
+    .find {
+        width: 220px;
     }
 
     .intro {
-        margin: 0 0 24px 0;
-        font-size: 14px;
-        line-height: 1.5;
-        color: var(--text-secondary);
-    }
-
-    .settings-section {
-        margin-bottom: 32px;
-    }
-
-    .section-title {
-        margin: 0 0 4px 0;
-        font-size: 14px;
-        font-weight: 600;
-        color: var(--text-secondary);
-    }
-
-    .section-where {
-        margin: 0 0 12px 0;
+        margin: -12px 0 20px;
         font-size: 13px;
         color: var(--text-muted);
     }
 
-    .section-card {
-        background: var(--bg-raised);
-        border: 1px solid var(--border-color);
-        border-radius: 12px;
+    .where {
+        margin-left: 8px;
+        font-size: 12.5px;
+        font-weight: 500;
+        color: var(--text-muted);
+    }
+
+    .rows {
         overflow: hidden;
     }
 
-    .setting-row {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: space-between;
-        align-items: center;
-        gap: 12px;
-        padding: 16px;
-    }
-
-    .setting-info {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-    }
-
-    .setting-label {
-        font-weight: 500;
-        color: var(--text-primary);
-        font-size: 15px;
-    }
-
-    .setting-desc {
-        font-size: 13px;
+    .none {
+        margin: 0 0 28px;
+        font-size: 14px;
         color: var(--text-muted);
+    }
+
+    .grow {
+        flex: 1 1 200px;
+        min-width: 0;
+    }
+
+    .srow.wrap {
+        flex-wrap: wrap;
     }
 
     .reset-buttons {
@@ -210,31 +215,9 @@
         margin-left: auto;
     }
 
-    .action-btn {
-        padding: 10px 18px;
-        background: var(--bg-primary);
-        border: 1px solid var(--border-color);
-        border-radius: 10px;
-        font-size: 14px;
-        font-weight: 500;
-        cursor: pointer;
-        color: var(--text-primary);
-        transition: background-color 0.15s;
-        white-space: nowrap;
-    }
-
-    .action-btn:hover:not([aria-disabled='true']) {
-        background: var(--bg-hover);
-    }
-
-    .action-btn[aria-disabled='true'] {
+    .btn[aria-disabled='true'] {
         cursor: default;
         color: var(--text-muted);
-    }
-
-    .action-btn.danger {
-        border-color: var(--status-error);
-        color: var(--status-error);
     }
 
     .visually-hidden {
