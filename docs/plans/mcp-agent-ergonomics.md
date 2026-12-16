@@ -20,7 +20,7 @@ Status is one of: Not started, In progress, PR open, Merged, Dropped.
 
 | Task | What                                                          | Branch                          | PR                                                  | Status      |
 | ---- | ------------------------------------------------------------- | ------------------------------- | --------------------------------------------------- | ----------- |
-| A    | `replace_in_note`: change a passage by exact match            | `feat/mcp-replace-in-note`      |                                                     | In progress |
+| A    | `replace_in_note`: change a passage by exact match            | `feat/mcp-replace-in-note`      | [#121](https://github.com/theikalman/oyot/pull/121) | PR open     |
 | B    | Search that handles natural-language queries                  | `feat/mcp-search-any-word`      | [#116](https://github.com/theikalman/oyot/pull/116) | PR open     |
 | C    | Ordering and date filters for `list_notes` and `list_todos`   | `feat/mcp-list-dates`           | [#118](https://github.com/theikalman/oyot/pull/118) | PR open     |
 | D    | Journals: `get_journals` for a range, `get_journal` today     | `feat/mcp-journal-range`        |                                                     | In progress |
