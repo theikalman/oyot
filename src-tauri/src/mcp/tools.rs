@@ -13,7 +13,7 @@ use super::page::Page;
 use super::writes;
 use crate::commands::documents::{
     query_all_documents, query_all_tags, query_all_todos, query_backlinks,
-    query_documents_with_tag, run_search, DocumentSummary,
+    query_documents_with_tag, run_agent_search, DocumentSummary, Matched,
 };
 use parking_lot::Mutex;
 use rmcp::model::{CallToolResult, ContentBlock, JsonObject, Tool, ToolAnnotations};
@@ -85,12 +85,13 @@ fn index_tools() -> Vec<Tool> {
     vec![
         tool(
             "search_notes",
-            "Search the user's notes and journals by words in their titles and text, best match first.",
+            "Search the user's notes and journals by words in their titles and text, best match first. If no note has every word, finds notes with some of them. Put a phrase in double quotes.",
             json!({
                 "type": "object",
                 "properties": {
                     "query": { "type": "string", "description": "Words to find." },
                     "type": kind,
+                    "tag": { "type": "string", "description": "Only notes carrying this tag, with or without its #." },
                     "limit": { "type": "integer", "minimum": 1, "maximum": SEARCH_MAX, "default": SEARCH_DEFAULT }
                 },
                 "required": ["query"]
@@ -236,22 +237,39 @@ fn answer(db: &Connection, name: &str, args: &Args) -> Result<Answer, String> {
 fn search_notes(db: &Connection, args: &Args) -> Result<Answer, String> {
     let query = args.required_str("query")?;
     let kind = args.kind()?;
+    let tag = match args.optional_str("tag")? {
+        Some(raw) => match normalize_tag(raw) {
+            tag if tag.is_empty() => return Err("A tag needs a name.".to_string()),
+            tag => Some(tag),
+        },
+        None => None,
+    };
     let limit = args.count("limit", SEARCH_DEFAULT, 1, SEARCH_MAX)?;
-    let hits = run_search(db, query, kind, limit as usize)?;
+    let (hits, matched) = run_agent_search(db, query, kind, tag.as_deref(), limit as usize)?;
+    let matched_name = match matched {
+        Matched::All => "all",
+        Matched::Any => "any",
+    };
     if hits.is_empty() {
         return Ok(Answer {
             images: Vec::new(),
             text: format!("Nothing matches {query:?}."),
-            data: json!({ "results": [] }),
+            data: json!({ "results": [], "matched": matched_name }),
         });
     }
     let mut text = String::new();
+    if matched == Matched::Any {
+        text.push_str("No note has all of these words. These have some of them.\n");
+    }
     let mut results = Vec::new();
     for hit in hits {
         let snippet = unmark(&hit.snippet);
         text.push_str(&format!(
-            "- {} ({}, id {})\n",
-            hit.title, hit.doc_type, hit.id
+            "- {} ({}, id {}, updated {})\n",
+            hit.title,
+            hit.doc_type,
+            hit.id,
+            day(hit.updated_at)
         ));
         if let Some(subject) = &hit.in_email {
             let subject = if subject.is_empty() {
@@ -268,6 +286,7 @@ fn search_notes(db: &Connection, args: &Args) -> Result<Answer, String> {
             "id": hit.id,
             "title": hit.title,
             "type": hit.doc_type,
+            "updated_at": iso(hit.updated_at),
             "snippet": snippet,
         });
         if let Some(subject) = &hit.in_email {
@@ -278,7 +297,7 @@ fn search_notes(db: &Connection, args: &Args) -> Result<Answer, String> {
     Ok(Answer {
         images: Vec::new(),
         text,
-        data: json!({ "results": results }),
+        data: json!({ "results": results, "matched": matched_name }),
     })
 }
 

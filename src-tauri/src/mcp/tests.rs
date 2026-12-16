@@ -270,7 +270,12 @@ async fn search_finds_words_in_the_text_and_marks_them() {
         .call("search_notes", json!({ "query": "river" }))
         .await;
     assert_eq!(result["isError"], false);
-    assert!(text(&result).contains("Kyoto trip (note, id n1)"));
+    assert!(text(&result).contains("Kyoto trip (note, id n1, updated 1970-01-01)"));
+    assert_eq!(result["structuredContent"]["matched"], "all");
+    assert_eq!(
+        result["structuredContent"]["results"][0]["updated_at"],
+        "1970-01-01T00:00:01+00:00"
+    );
     assert!(text(&result).contains("**river**"));
     assert_eq!(result["structuredContent"]["results"][0]["id"], "n1");
 
@@ -284,6 +289,102 @@ async fn search_finds_words_in_the_text_and_marks_them() {
         journals["structuredContent"]["results"][0]["id"],
         "20 Oct 2026"
     );
+}
+
+/// A note about courses, to search with a sentence that says more than the
+/// note does.
+fn with_courses_note(access: Access) -> Arc<Context> {
+    let ctx = context(access);
+    {
+        let db = ctx.db.lock();
+        db.execute_batch(
+            "INSERT INTO documents (id, type, title, created_at, updated_at)
+                 VALUES ('c1', 'note', 'Comparison of Online Courses', 4000, 4000);
+             INSERT INTO document_search (document_id, title, body)
+                 VALUES ('c1', 'Comparison of Online Courses',
+                         'Prices and lengths of the online courses on offer.');
+             INSERT INTO document_tags (document_id, name) VALUES ('c1', 'study');",
+        )
+        .unwrap();
+    }
+    ctx
+}
+
+#[tokio::test]
+async fn a_sentence_falls_back_to_any_of_its_words_and_says_so() {
+    let (mut client, _) = connected_to(with_courses_note(Access::ReadOnly)).await;
+    let result = client
+        .call(
+            "search_notes",
+            json!({ "query": "online courses I want to take" }),
+        )
+        .await;
+    assert_eq!(result["isError"], false);
+    assert_eq!(result["structuredContent"]["matched"], "any");
+    assert_eq!(result["structuredContent"]["results"][0]["id"], "c1");
+    assert!(text(&result).contains("No note has all of these words. These have some of them."));
+    assert!(text(&result).contains("Comparison of Online Courses (note, id c1"));
+}
+
+#[tokio::test]
+async fn a_query_every_word_of_which_matches_does_not_fall_back() {
+    let (mut client, _) = connected_to(with_courses_note(Access::ReadOnly)).await;
+    let result = client
+        .call("search_notes", json!({ "query": "online courses" }))
+        .await;
+    assert_eq!(result["structuredContent"]["matched"], "all");
+    assert!(!text(&result).contains("some of them"));
+
+    // One word is not a sentence: there is nothing to fall back to.
+    let none = client
+        .call("search_notes", json!({ "query": "zebra" }))
+        .await;
+    assert_eq!(none["structuredContent"]["results"], json!([]));
+    assert_eq!(none["structuredContent"]["matched"], "all");
+}
+
+#[tokio::test]
+async fn words_in_double_quotes_are_a_phrase() {
+    let (mut client, _) = connected_to(with_courses_note(Access::ReadOnly)).await;
+    let together = client
+        .call("search_notes", json!({ "query": "\"two nights\"" }))
+        .await;
+    assert_eq!(together["structuredContent"]["results"][0]["id"], "n1");
+    let apart = client
+        .call("search_notes", json!({ "query": "\"nights two\"" }))
+        .await;
+    assert_eq!(apart["structuredContent"]["results"], json!([]));
+    // A quote left open is not an error.
+    let open = client
+        .call("search_notes", json!({ "query": "river \"two nights" }))
+        .await;
+    assert_eq!(open["isError"], false);
+    assert_eq!(open["structuredContent"]["results"][0]["id"], "n1");
+}
+
+#[tokio::test]
+async fn search_can_be_narrowed_to_a_tag() {
+    let (mut client, _) = connected_to(with_courses_note(Access::ReadOnly)).await;
+    let tagged = client
+        .call("search_notes", json!({ "query": "trip", "tag": "#Travel" }))
+        .await;
+    let ids: Vec<&Value> = tagged["structuredContent"]["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| &r["id"])
+        .collect();
+    assert_eq!(ids, ["n1", "n2"]);
+
+    let other = client
+        .call("search_notes", json!({ "query": "trip", "tag": "study" }))
+        .await;
+    assert_eq!(other["structuredContent"]["results"], json!([]));
+
+    let blank = client
+        .call("search_notes", json!({ "query": "trip", "tag": "#" }))
+        .await;
+    assert_eq!(blank["isError"], true);
 }
 
 #[tokio::test]
