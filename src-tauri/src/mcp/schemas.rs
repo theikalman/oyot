@@ -27,11 +27,15 @@ pub fn title(name: &str) -> Option<&'static str> {
         "list_tags" => "List tags",
         "notes_with_tag" => "Notes with a tag",
         "get_backlinks" => "Find backlinks",
+        "get_journals" => "Read several days of journals",
+        "get_outline" => "Outline a note",
+        "read_notes" => "Read several notes",
         "read_attachment" => "Look at an image or email",
         "create_note" => "Create a note",
         "create_note_from_html" => "Save an HTML page as a note",
         "edit_note" => "Rewrite a note",
         "append_to_note" => "Add to a note",
+        "replace_in_note" => "Change a passage in a note",
         "append_to_journal" => "Add to a journal",
         "rename_note" => "Rename a note",
         "toggle_todo" => "Tick or untick a task",
@@ -51,15 +55,21 @@ pub fn output(name: &str) -> Option<Value> {
                             "id": string(),
                             "title": string(),
                             "type": kind(),
+                            "updated_at": string(),
                             "snippet": string(),
                             "in_email": string(),
                         }),
-                        &["id", "title", "type", "snippet"],
+                        &["id", "title", "type", "updated_at", "snippet"],
                     ),
                     "Best match first.",
-                )
+                ),
+                "matched": {
+                    "type": "string",
+                    "enum": ["all", "any"],
+                    "description": "Whether the notes hold all the words, or only some."
+                },
             }),
-            &["results"],
+            &["results", "matched"],
         ),
         "list_notes" => object(
             json!({
@@ -90,8 +100,12 @@ pub fn output(name: &str) -> Option<Value> {
                     "The tasks shown.",
                 ),
                 "total": integer(),
+                "next_offset": {
+                    "type": ["integer", "null"],
+                    "description": "Pass as offset for the next page. Null on the last."
+                },
             }),
-            &["todos", "total"],
+            &["todos", "total", "next_offset"],
         ),
         "list_tags" => object(
             json!({
@@ -108,6 +122,103 @@ pub fn output(name: &str) -> Option<Value> {
         "notes_with_tag" | "get_backlinks" => object(
             json!({ "notes": array_of(summary(), "The notes found.") }),
             &["notes"],
+        ),
+        "get_journals" => object(
+            json!({
+                "from": string(),
+                "to": string(),
+                "journals": array_of(
+                    object(
+                        json!({
+                            "date": string(),
+                            "id": string(),
+                            "revision": string(),
+                            "markdown": string(),
+                            "truncated": boolean(),
+                        }),
+                        &["date", "id", "revision", "markdown", "truncated"],
+                    ),
+                    "The days that have a journal, earliest first.",
+                ),
+                "missing": array_of(string(), "Days in the range with no journal."),
+                "left_out": array_of(string(), "Days not read, as the answer is full."),
+            }),
+            &["from", "to", "journals", "missing", "left_out"],
+        ),
+        "get_outline" => object(
+            json!({
+                "id": string(),
+                "title": string(),
+                "type": kind(),
+                "revision": string(),
+                "bytes": integer(),
+                "opening": {
+                    "type": ["object", "null"],
+                    "description": "What comes before the first heading. Null if nothing does.",
+                    "properties": { "bytes": integer(), "open_tasks": integer() },
+                },
+                "headings": array_of(
+                    object(
+                        json!({
+                            "level": integer(),
+                            "text": string(),
+                            "occurrence": integer(),
+                            "open_tasks": integer(),
+                            "bytes": integer(),
+                        }),
+                        &["level", "text", "occurrence", "open_tasks", "bytes"],
+                    ),
+                    "In the order of the note.",
+                ),
+            }),
+            &[
+                "id", "title", "type", "revision", "bytes", "opening", "headings",
+            ],
+        ),
+        "read_notes" => object(
+            json!({
+                "notes": array_of(
+                    object(
+                        json!({
+                            "id": string(),
+                            "title": string(),
+                            "type": kind(),
+                            "created_at": string(),
+                            "updated_at": string(),
+                            "revision": string(),
+                            "tags": array_of(string(), "The note's tags."),
+                            "pinned": boolean(),
+                            "markdown": string(),
+                            "truncated": boolean(),
+                        }),
+                        &[
+                            "id",
+                            "title",
+                            "type",
+                            "created_at",
+                            "updated_at",
+                            "revision",
+                            "markdown",
+                            "truncated",
+                        ],
+                    ),
+                    "The notes read, in the order asked.",
+                ),
+                "missing": array_of(string(), "Ids that no note has."),
+                "left_out": array_of(string(), "Ids not read, as the answer is full."),
+                "repeated": array_of(string(), "Ids asked for more than once."),
+            }),
+            &["notes", "missing", "left_out", "repeated"],
+        ),
+        "replace_in_note" => object(
+            json!({
+                "id": string(),
+                "status": changed(),
+                "revision": string(),
+                "replaced": integer(),
+                "blocks": integer(),
+            }),
+            &["id", "status", "revision", "replaced"],
         ),
         "create_note" => object(
             json!({ "id": string(), "title": string(), "revision": string() }),
