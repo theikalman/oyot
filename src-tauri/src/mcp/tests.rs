@@ -2057,6 +2057,161 @@ async fn what_a_write_tool_returns_fits_its_schema() {
 }
 
 #[tokio::test]
+async fn resources_list_notes_and_journals_newest_first() {
+    let (mut client, info) = connected(Access::ReadOnly).await;
+    assert!(info["result"]["capabilities"]["resources"].is_object());
+    assert!(info["result"]["capabilities"]["resources"]["subscribe"].is_null());
+
+    let listed = client.request("resources/list", json!({})).await;
+    let resources = listed["result"]["resources"].as_array().unwrap();
+    let uris: Vec<&str> = resources
+        .iter()
+        .map(|r| r["uri"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        uris,
+        [
+            "oyot://note/20%20Oct%202026",
+            "oyot://note/n2",
+            "oyot://note/n1"
+        ]
+    );
+    assert_eq!(resources[0]["name"], "2026-10-20");
+    assert_eq!(resources[0]["title"], "2026-10-20");
+    assert_eq!(resources[2]["name"], "Kyoto trip");
+    assert_eq!(resources[2]["mimeType"], "text/markdown");
+    assert_eq!(
+        resources[2]["annotations"]["lastModified"],
+        "1970-01-01T00:00:01+00:00"
+    );
+    assert!(listed["result"]["nextCursor"].is_null());
+}
+
+#[tokio::test]
+async fn resources_are_listed_a_page_at_a_time() {
+    let s = setup(Access::ReadOnly);
+    {
+        let db = s.ctx.db.lock();
+        for n in 0..120 {
+            db.execute(
+                "INSERT INTO documents (id, type, title, created_at, updated_at) VALUES (?1, 'note', ?1, 10000, ?2)",
+                params![format!("bulk-{n:03}"), 10_000 + n],
+            )
+            .unwrap();
+        }
+    }
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+
+    let first = client.request("resources/list", json!({})).await;
+    assert_eq!(first["result"]["resources"].as_array().unwrap().len(), 100);
+    assert_eq!(first["result"]["resources"][0]["name"], "bulk-119");
+    let cursor = first["result"]["nextCursor"].as_str().unwrap().to_string();
+
+    let second = client
+        .request("resources/list", json!({ "cursor": cursor }))
+        .await;
+    // 20 bulk notes and the 3 from the fixture.
+    assert_eq!(second["result"]["resources"].as_array().unwrap().len(), 23);
+    assert!(second["result"]["nextCursor"].is_null());
+
+    let bad = client
+        .request("resources/list", json!({ "cursor": "x" }))
+        .await;
+    assert!(bad["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("not a cursor"));
+}
+
+#[tokio::test]
+async fn resource_templates_name_both_addresses() {
+    let (mut client, _) = connected(Access::ReadOnly).await;
+    let listed = client.request("resources/templates/list", json!({})).await;
+    let templates: Vec<&str> = listed["result"]["resourceTemplates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["uriTemplate"].as_str().unwrap())
+        .collect();
+    assert_eq!(templates, ["oyot://note/{id}", "oyot://journal/{date}"]);
+}
+
+#[tokio::test]
+async fn a_note_is_read_by_its_address() {
+    let s = setup(Access::ReadOnly);
+    s.page.answer(
+        "readNote",
+        json!({ "markdown": "two nights\n", "revision": "r", "images": [] }),
+    );
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+
+    let read = client
+        .request("resources/read", json!({ "uri": "oyot://note/n1" }))
+        .await;
+    let content = &read["result"]["contents"][0];
+    assert_eq!(content["uri"], "oyot://note/n1");
+    assert_eq!(content["mimeType"], "text/markdown");
+    let shown = content["text"].as_str().unwrap();
+    assert!(
+        shown.starts_with("Title: Kyoto trip\nId: n1 (note)\n"),
+        "{shown}"
+    );
+    assert!(shown.ends_with("two nights\n"), "{shown}");
+}
+
+#[tokio::test]
+async fn a_journal_is_read_by_an_encoded_id_or_by_its_day() {
+    let s = setup(Access::ReadOnly);
+    s.page.answer(
+        "readNote",
+        json!({ "markdown": "wrote the plan\n", "revision": "r", "images": [] }),
+    );
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+
+    for uri in ["oyot://note/20%20Oct%202026", "oyot://journal/2026-10-20"] {
+        let read = client
+            .request("resources/read", json!({ "uri": uri }))
+            .await;
+        let content = &read["result"]["contents"][0];
+        assert_eq!(content["uri"], uri);
+        assert!(
+            content["text"]
+                .as_str()
+                .unwrap()
+                .contains("Id: 20 Oct 2026 (journal)"),
+            "{read}"
+        );
+    }
+    assert!(s
+        .page
+        .asked
+        .lock()
+        .iter()
+        .all(|(_, params)| params["docId"] == "20 Oct 2026"));
+}
+
+#[tokio::test]
+async fn an_unknown_resource_is_a_not_found_error_that_says_why() {
+    let (mut client, _) = connected(Access::ReadOnly).await;
+    for (uri, why) in [
+        ("oyot://note/nope", "there is no note with that id"),
+        (
+            "oyot://journal/2020-01-01",
+            "there is no journal for that day",
+        ),
+        ("oyot://journal/soon", "date must be a day"),
+        ("file:///etc/passwd", "Oyot offers oyot://note/<id>"),
+    ] {
+        let read = client
+            .request("resources/read", json!({ "uri": uri }))
+            .await;
+        assert_eq!(read["error"]["code"], -32002, "{read}");
+        let message = read["error"]["message"].as_str().unwrap();
+        assert!(message.contains(uri) && message.contains(why), "{message}");
+    }
+}
+
+#[tokio::test]
 async fn the_data_says_what_only_the_text_said() {
     let s = setup(Access::ReadWrite);
     with_emails(&s);
@@ -2087,4 +2242,30 @@ async fn the_data_says_what_only_the_text_said() {
     let email = client.call("read_attachment", json!({ "ref": MAIL })).await;
     let body = email["structuredContent"]["body"].as_str().unwrap();
     assert!(body.contains("Revenue grew."), "{body}");
+}
+
+#[tokio::test]
+async fn off_offers_no_resources_and_refuses_reads() {
+    let (mut client, _) = connected(Access::Off).await;
+    let listed = client.request("resources/list", json!({})).await;
+    assert!(listed["result"]["resources"].as_array().unwrap().is_empty());
+    let templates = client.request("resources/templates/list", json!({})).await;
+    assert!(templates["result"]["resourceTemplates"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    let read = client
+        .request("resources/read", json!({ "uri": "oyot://note/n1" }))
+        .await;
+    assert!(read["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("off in Oyot's settings"));
+}
+
+#[tokio::test]
+async fn read_write_offers_resources_too() {
+    let (mut client, _) = connected(Access::ReadWrite).await;
+    let listed = client.request("resources/list", json!({})).await;
+    assert_eq!(listed["result"]["resources"].as_array().unwrap().len(), 3);
 }
