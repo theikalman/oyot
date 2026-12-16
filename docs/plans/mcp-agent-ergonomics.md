@@ -35,19 +35,19 @@ Status is one of: Not started, In progress, PR open, Merged, Dropped.
 
 ### Phase 2: after Phase 1 has merged
 
-All of Phase 1 merged on 2026-12-17. P1 to P3, P6 and P7 are built in
-parallel, like Phase 1. P4 is written by the orchestrating session, and P5 is
-done by hand.
+All of Phase 1 merged on 2026-12-17, and all of Phase 2 but P5 the same day.
+P1 to P3, P6 and P7 were built in parallel, like Phase 1. P4 was written by
+the orchestrating session. P5 is left to do by hand.
 
 | Task | What                                                                        | Branch                        | PR                                                  | Status      |
 | ---- | --------------------------------------------------------------------------- | ----------------------------- | --------------------------------------------------- | ----------- |
-| P1   | Output schemas and titles for the tools Phase 1 added                       | `feat/mcp-new-tool-schemas`   | [#126](https://github.com/theikalman/oyot/pull/126) | PR open     |
-| P2   | Cross-references: descriptions, instructions and prompts name the new tools | `feat/mcp-point-to-new-tools` | [#128](https://github.com/theikalman/oyot/pull/128) | PR open     |
-| P3   | Date bounds on `search_notes`, using the day parser from task C             | `feat/mcp-search-dates`       | [#125](https://github.com/theikalman/oyot/pull/125) | PR open     |
-| P4   | ADR 0048 and the README, recording what was built                           | `docs/adr-0048-mcp-agents`    | [#124](https://github.com/theikalman/oyot/pull/124) | PR open     |
+| P1   | Output schemas and titles for the tools Phase 1 added                       | `feat/mcp-new-tool-schemas`   | [#126](https://github.com/theikalman/oyot/pull/126) | Merged      |
+| P2   | Cross-references: descriptions, instructions and prompts name the new tools | `feat/mcp-point-to-new-tools` | [#128](https://github.com/theikalman/oyot/pull/128) | Merged      |
+| P3   | Date bounds on `search_notes`, using the day parser from task C             | `feat/mcp-search-dates`       | [#125](https://github.com/theikalman/oyot/pull/125) | Merged      |
+| P4   | ADR 0048 and the README, recording what was built                           | `docs/adr-0048-mcp-agents`    | [#124](https://github.com/theikalman/oyot/pull/124) | Merged      |
 | P5   | Try the whole set by hand in Claude Desktop and Claude Code                 | (by hand)                     |                                                     | Not started |
-| P6   | One `read_note` path for a whole note and a section                         | `refactor/mcp-one-read-path`  | [#129](https://github.com/theikalman/oyot/pull/129) | PR open     |
-| P7   | Small gaps found while building Phase 1                                     | `fix/mcp-small-gaps`          | [#127](https://github.com/theikalman/oyot/pull/127) | PR open     |
+| P6   | One `read_note` path for a whole note and a section                         | `refactor/mcp-one-read-path`  | [#129](https://github.com/theikalman/oyot/pull/129) | Merged      |
+| P7   | Small gaps found while building Phase 1                                     | `fix/mcp-small-gaps`          | [#127](https://github.com/theikalman/oyot/pull/127) | Merged      |
 
 ### Suggested merge order
 
@@ -783,6 +783,24 @@ were rebased on `main`, and the rebase is in the PR's own commits:
 - **The overlaps the plan warned of merged as they should.** J's revision
   match, I's `blocks` and I's `in_email` all survived, and their tests
   passed.
+
+## Phase 2 notes
+
+- **P1 (#126)** made `matched` and `updated_at` required in `search_notes`'s
+  schema, and `next_offset` in `list_todos`'s, since every answer has them.
+- **P2 (#128)** measured its `tools/list` budget before P1's schemas and P3's
+  arguments were merged. Together they came to 12,761 bytes in Read only and
+  20,275 with Read and write, so a commit on the PR set the budgets to 14,000
+  and 22,300. It was rebased after P6, keeping both PRs' tests at the end of
+  `tests.rs`.
+- **P3 (#125)** passes its date bounds to `run_agent_search` as one pair. The
+  page's `run_search` passes none.
+- **P6 (#129)** left 78 fewer lines in `notes.rs`. A section read also gives
+  `images_not_included` when images are left out, as a whole-note read does.
+- **P7 (#127)** gave `append_to_journal` its own schema entry, apart from
+  `append_to_note`, so only it declares `created`.
+- P1, P3, P7, P6, P2 and P4 merged in that order. Each was checked first on
+  what `main` would become.
 
 ## Not in this plan
 
