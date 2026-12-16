@@ -131,6 +131,57 @@ pub(super) fn note_row(db: &Connection, id: &str) -> Result<Option<NoteRow>, Str
     .map_err(|e| e.to_string())
 }
 
+/// What a note is connected to. Only live notes count on the other end.
+struct Connections {
+    tags: Vec<String>,
+    pinned: bool,
+    links: Vec<(String, String)>,
+    backlinks: i64,
+}
+
+fn connections(db: &Connection, id: &str) -> Result<Connections, String> {
+    let e = |e: rusqlite::Error| e.to_string();
+    let tags = db
+        .prepare("SELECT name FROM document_tags WHERE document_id = ?1 ORDER BY name")
+        .map_err(e)?
+        .query_map(params![id], |r| r.get(0))
+        .map_err(e)?
+        .collect::<Result<_, _>>()
+        .map_err(e)?;
+    let links = db
+        .prepare(
+            "SELECT d.id, d.title FROM document_links l JOIN documents d ON d.id = l.target_id
+              WHERE l.source_id = ?1 AND d.is_deleted = 0 ORDER BY d.title, d.id",
+        )
+        .map_err(e)?
+        .query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(e)?
+        .collect::<Result<_, _>>()
+        .map_err(e)?;
+    let backlinks = db
+        .query_row(
+            "SELECT COUNT(*) FROM document_links l JOIN documents d ON d.id = l.source_id
+              WHERE l.target_id = ?1 AND d.is_deleted = 0",
+            params![id],
+            |r| r.get(0),
+        )
+        .map_err(e)?;
+    let pinned = db
+        .query_row(
+            "SELECT pinned FROM documents WHERE id = ?1",
+            params![id],
+            |r| r.get::<_, i64>(0),
+        )
+        .map_err(e)?
+        != 0;
+    Ok(Connections {
+        tags,
+        pinned,
+        links,
+        backlinks,
+    })
+}
+
 /// What the page renders a note to (`readNote` in src/lib/mcp/relay.ts).
 #[derive(Deserialize)]
 struct Rendered {
@@ -152,11 +203,17 @@ pub(super) async fn read_note(
     id: String,
     include_images: bool,
 ) -> Result<Answer, String> {
-    let row = {
+    let (row, linked) = {
         let id = id.clone();
-        ctx.sql(move |db| note_row(db, &id)).await?
-    }
-    .ok_or_else(|| format!("There is no note with id {id:?}."))?;
+        ctx.sql(move |db| match note_row(db, &id)? {
+            Some(row) => Ok((Some(row), Some(connections(db, &id)?))),
+            None => Ok((None, None)),
+        })
+        .await?
+    };
+    let (Some(row), Some(linked)) = (row, linked) else {
+        return Err(format!("There is no note with id {id:?}."));
+    };
 
     let rendered: Rendered =
         serde_json::from_value(ctx.page.ask("readNote", json!({ "docId": id })).await?)
@@ -179,6 +236,26 @@ pub(super) async fn read_note(
         day(row.updated_at),
         rendered.revision
     );
+    if !linked.tags.is_empty() {
+        text.push_str(&format!("Tags: {}\n", linked.tags.join(", ")));
+    }
+    if linked.pinned {
+        text.push_str("Pinned\n");
+    }
+    if !linked.links.is_empty() {
+        let named: Vec<String> = linked
+            .links
+            .iter()
+            .map(|(i, t)| format!("{t} ({i})"))
+            .collect();
+        text.push_str(&format!("Links to: {}\n", named.join(", ")));
+    }
+    if linked.backlinks > 0 {
+        text.push_str(&format!(
+            "Linked from {} (see get_backlinks)\n",
+            linked.backlinks
+        ));
+    }
     let mut images = Vec::new();
     if !rendered.images.is_empty() {
         text.push_str("Images (see read_attachment):\n");
@@ -245,6 +322,10 @@ pub(super) async fn read_note(
             "created_at": iso(row.created_at),
             "updated_at": iso(row.updated_at),
             "revision": rendered.revision,
+            "tags": linked.tags,
+            "pinned": linked.pinned,
+            "links": linked.links.iter().map(|(i, t)| json!({ "id": i, "title": t })).collect::<Vec<_>>(),
+            "backlinks": linked.backlinks,
             "markdown": markdown,
             "truncated": truncated,
             "images": images,
