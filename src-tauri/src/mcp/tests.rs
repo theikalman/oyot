@@ -1028,11 +1028,12 @@ async fn read_only_offers_no_tool_that_writes_and_refuses_one() {
 async fn read_write_offers_the_tools_that_write_and_none_that_delete() {
     let (mut client, _) = connected(Access::ReadWrite).await;
     let tools = client.tools().await;
-    assert_eq!(tools.len(), 16);
+    assert_eq!(tools.len(), 17);
     for name in [
         "create_note",
         "create_note_from_html",
         "edit_note",
+        "replace_in_note",
         "append_to_note",
         "append_to_journal",
         "rename_note",
@@ -1102,6 +1103,74 @@ async fn an_edit_that_would_lose_formatting_says_what_and_where() {
     assert!(shown
         .contains("- block 3, which would lose a table's column widths:\n    | a |\n    | --- |"));
     assert!(shown.contains("accept_formatting_loss: true"));
+}
+
+#[tokio::test]
+async fn a_replacement_is_passed_on_and_says_how_much_changed() {
+    let s = setup(Access::ReadWrite);
+    s.page.answer(
+        "replaceInNote",
+        json!({ "status": "changed", "revision": "rev-2", "blocks": 1, "replaced": 2 }),
+    );
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+    let result = client
+        .call(
+            "replace_in_note",
+            json!({ "id": "n1", "old_text": "a", "new_text": "", "replace_all": true }),
+        )
+        .await;
+    assert_eq!(result["isError"], false, "{result}");
+    assert_eq!(
+        text(&result),
+        "Saved, 2 passages replaced, 1 block changed. Revision: rev-2\n"
+    );
+    assert_eq!(
+        s.page.asked.lock()[0].1,
+        json!({
+            "docId": "n1", "oldText": "a", "newText": "",
+            "replaceAll": true, "acceptFormattingLoss": false
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_replacement_that_cannot_be_made_says_what_to_do() {
+    let s = setup(Access::ReadWrite);
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+    let args = json!({ "id": "n1", "old_text": "a", "new_text": "b" });
+
+    s.page
+        .answer("replaceInNote", json!({ "status": "not_found" }));
+    let missing = client.call("replace_in_note", args.clone()).await;
+    assert_eq!(missing["isError"], true);
+    assert!(text(&missing).contains("not in the note"));
+
+    s.page.answer(
+        "replaceInNote",
+        json!({ "status": "ambiguous", "count": 3 }),
+    );
+    let many = client.call("replace_in_note", args.clone()).await;
+    assert_eq!(many["isError"], true);
+    assert!(text(&many).contains("appears 3 times"));
+    assert!(text(&many).contains("replace_all: true"));
+
+    s.page.answer(
+        "replaceInNote",
+        json!({ "status": "lossy", "lossy": [{ "index": 0, "markdown": "| a |", "losses": ["a table's column widths"] }] }),
+    );
+    let lossy = client.call("replace_in_note", args).await;
+    assert_eq!(lossy["isError"], true);
+    assert!(text(&lossy).contains("- block 1, which would lose a table's column widths"));
+    assert!(text(&lossy).contains("accept_formatting_loss: true"));
+
+    let empty = client
+        .call(
+            "replace_in_note",
+            json!({ "id": "n1", "old_text": "", "new_text": "b" }),
+        )
+        .await;
+    assert_eq!(empty["isError"], true);
+    assert_eq!(s.page.asked.lock().len(), 3);
 }
 
 #[tokio::test]

@@ -82,24 +82,94 @@ export async function editNote(
     const bytes = new TextEncoder().encode(before.markdown).length;
     if (bytes > MAX_EDITABLE_BYTES) return { status: 'too_long', bytes };
 
-    const ctx = await deps.noteContext();
-    const outcome = await deps.editDocument(docId, (ydoc) => {
-        const root = rootFromYDoc(ydoc);
-        if (renderNote(root).markdown !== before.markdown) return { status: 'conflict' } as const;
-        const plan = planEdit(root, markdown, ctx);
-        if (plan.lossy.length > 0 && !acceptFormattingLoss) {
-            return { status: 'lossy', lossy: plan.lossy } as const;
-        }
-        if (plan.hunks.length === 0) return { status: 'unchanged' } as const;
-        applyEdit(ydoc, plan.hunks, root.childCount);
-        return { status: 'changed', blocks: changedBlocks(plan.hunks) } as const;
-    });
-
+    const outcome = await rewrite(docId, acceptFormattingLoss, deps, (now) =>
+        now === before.markdown ? markdown : ({ status: 'conflict' } as const),
+    );
     if (outcome.status === 'lossy') return outcome;
     const after = await current(docId, deps);
     if (outcome.status === 'conflict') return { status: 'conflict', ...after };
     if (outcome.status === 'unchanged') return { status: 'unchanged', revision: after.revision };
     return { status: 'changed', revision: after.revision, blocks: outcome.blocks };
+}
+
+type Rewrite =
+    | { status: 'changed'; blocks: number }
+    | { status: 'unchanged' }
+    | { status: 'lossy'; lossy: LossyBlock[] };
+
+/**
+ * The plan-and-apply steps both edits share, run as one step of the note's
+ * write queue. `choose` is given the Markdown the note renders to at that
+ * moment and answers with the Markdown it should become, or with a reason
+ * to write nothing. It cannot await, so nothing typed in between is
+ * overwritten.
+ */
+async function rewrite<R extends { status: string }>(
+    docId: string,
+    acceptFormattingLoss: boolean,
+    deps: WriteDeps,
+    choose: (now: string) => string | R,
+): Promise<Rewrite | R> {
+    const ctx = await deps.noteContext();
+    return deps.editDocument(docId, (ydoc): Rewrite | R => {
+        const root = rootFromYDoc(ydoc);
+        const markdown = choose(renderNote(root).markdown);
+        if (typeof markdown !== 'string') return markdown;
+        const plan = planEdit(root, markdown, ctx);
+        if (plan.lossy.length > 0 && !acceptFormattingLoss) {
+            return { status: 'lossy', lossy: plan.lossy };
+        }
+        if (plan.hunks.length === 0) return { status: 'unchanged' };
+        applyEdit(ydoc, plan.hunks, root.childCount);
+        return { status: 'changed', blocks: changedBlocks(plan.hunks) };
+    });
+}
+
+export type ReplaceResult =
+    | { status: 'changed'; revision: string; blocks: number; replaced: number }
+    | { status: 'unchanged'; revision: string; replaced: number }
+    | { status: 'not_found' }
+    | { status: 'ambiguous'; count: number }
+    | { status: 'lossy'; lossy: LossyBlock[] };
+
+/**
+ * Change a passage of a note, found by exact match. The match is the guard,
+ * so no revision is needed: a passage that changed no longer matches and
+ * nothing is written. The note is never sent whole, so a long one can be
+ * edited.
+ */
+export async function replaceInNote(
+    docId: string,
+    oldText: string,
+    newText: string,
+    replaceAll: boolean,
+    acceptFormattingLoss: boolean,
+    deps: WriteDeps,
+): Promise<ReplaceResult> {
+    let replaced = 0;
+    const outcome = await rewrite<{ status: 'not_found' } | { status: 'ambiguous'; count: number }>(
+        docId,
+        acceptFormattingLoss,
+        deps,
+        (now) => {
+            const parts = now.split(oldText);
+            const count = parts.length - 1;
+            if (count === 0) return { status: 'not_found' };
+            if (count > 1 && !replaceAll) return { status: 'ambiguous', count };
+            replaced = count;
+            // Joined, not passed to `replace`, so `$&` in the text is not a pattern.
+            return parts.join(newText);
+        },
+    );
+    if (outcome.status === 'changed') {
+        const { revision } = await current(docId, deps);
+        return { status: 'changed', revision, blocks: outcome.blocks, replaced };
+    }
+    if (outcome.status === 'unchanged') {
+        const { revision } = await current(docId, deps);
+        return { status: 'unchanged', revision, replaced };
+    }
+    return outcome;
 }
 
 /** How many blocks a set of hunks touches, the larger of what goes and what comes. */

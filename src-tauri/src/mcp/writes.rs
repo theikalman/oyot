@@ -14,10 +14,11 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const NAMES: [&str; 7] = [
+const NAMES: [&str; 8] = [
     "create_note",
     "create_note_from_html",
     "edit_note",
+    "replace_in_note",
     "append_to_note",
     "append_to_journal",
     "rename_note",
@@ -82,8 +83,8 @@ pub fn tools() -> Vec<Tool> {
             "Rewrite a note whole. Read it with read_note first and send all of it back with the \
              revision read_note gave: blocks left exactly as they were are kept as they are, so \
              change only what needs changing. If the note changed since, nothing is written and \
-             the note is returned as it is now. To tick a task use toggle_todo, and to add to the \
-             end use append_to_note.",
+             the note is returned as it is now. To change a passage use replace_in_note, to tick a \
+             task use toggle_todo, and to add to the end use append_to_note.",
             json!({
                 "type": "object",
                 "properties": {
@@ -97,6 +98,33 @@ pub fn tools() -> Vec<Tool> {
                     }
                 },
                 "required": ["id", "markdown", "revision"]
+            }),
+            true,
+        ),
+        write_tool(
+            "replace_in_note",
+            "Change a passage of a note, found by exact match, without sending the rest. \
+             old_text is copied from read_note and must appear once, unless replace_all is true. \
+             It may span blocks. An empty new_text deletes the passage. Needs no revision, and \
+             works on a note of any length.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "old_text": { "type": "string", "description": "The passage as read_note wrote it." },
+                    "new_text": { "type": "string", "description": "What replaces it, as Markdown." },
+                    "replace_all": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Replace every occurrence, rather than refusing when there is more than one."
+                    },
+                    "accept_formatting_loss": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Rewrite blocks Markdown cannot fully carry, losing what it cannot. Only after being told what would be lost."
+                    }
+                },
+                "required": ["id", "old_text", "new_text"]
             }),
             true,
         ),
@@ -172,6 +200,7 @@ pub async fn answer(ctx: &Arc<Context>, name: &str, args: &Args) -> Result<Answe
         "create_note" => create_note(ctx, args).await,
         "create_note_from_html" => create_note_from_html(ctx, args).await,
         "edit_note" => edit_note(ctx, args).await,
+        "replace_in_note" => replace_in_note(ctx, args).await,
         "append_to_note" => {
             let id = args.required_str("id")?.to_string();
             let markdown = args.required_str("markdown")?.to_string();
@@ -432,32 +461,109 @@ async fn edit_note(ctx: &Arc<Context>, args: &Args) -> Result<Answer, String> {
             result["revision"].as_str().unwrap_or_default(),
             result["markdown"].as_str().unwrap_or_default()
         )),
-        "lossy" => {
-            let lossy: Vec<Lossy> = serde_json::from_value(result["lossy"].clone())
-                .map_err(|e| format!("Oyot's window answered with something else: {e}"))?;
-            let mut text = String::from(
-                "Nothing was written. These blocks hold what Markdown cannot write, and the \
-                 rewrite would lose it:\n",
-            );
-            for block in &lossy {
-                text.push_str(&format!(
-                    "\n- block {}, which would lose {}:\n{}\n",
-                    block.index + 1,
-                    block.losses.join(" and "),
-                    indent(&block.markdown)
-                ));
-            }
-            text.push_str(
-                "\nLeave those blocks exactly as read_note gave them, or send \
-                 accept_formatting_loss: true if the user is happy to lose that.",
-            );
-            Err(text)
-        }
+        "lossy" => Err(lossy_message(
+            &result,
+            "Leave those blocks exactly as read_note gave them, or send \
+             accept_formatting_loss: true if the user is happy to lose that.",
+        )?),
         "too_long" => Err(
             "The note is too long to rewrite whole, since it was cut short when read. Use \
              append_to_note to add to it, or ask the user to edit it."
                 .to_string(),
         ),
+        other => Err(format!("Oyot's window answered {other:?}.")),
+    }
+}
+
+/// What an assistant reads when a change would lose what Markdown cannot
+/// write, naming each block, and `advice` on what to do about it.
+fn lossy_message(result: &Value, advice: &str) -> Result<String, String> {
+    let lossy: Vec<Lossy> = serde_json::from_value(result["lossy"].clone())
+        .map_err(|e| format!("Oyot's window answered with something else: {e}"))?;
+    let mut text = String::from(
+        "Nothing was written. These blocks hold what Markdown cannot write, and the change \
+         would lose it:\n",
+    );
+    for block in &lossy {
+        text.push_str(&format!(
+            "\n- block {}, which would lose {}:\n{}\n",
+            block.index + 1,
+            block.losses.join(" and "),
+            indent(&block.markdown)
+        ));
+    }
+    text.push('\n');
+    text.push_str(advice);
+    Ok(text)
+}
+
+async fn replace_in_note(ctx: &Arc<Context>, args: &Args) -> Result<Answer, String> {
+    let id = args.required_str("id")?.to_string();
+    let old_text = args.required_str("old_text")?.to_string();
+    let new_text = args.required_str("new_text")?.to_string();
+    let replace_all = args.optional_bool("replace_all")?.unwrap_or(false);
+    let accept = args
+        .optional_bool("accept_formatting_loss")?
+        .unwrap_or(false);
+    if old_text.is_empty() {
+        return Err(
+            "old_text cannot be empty. Copy the passage to change from read_note.".to_string(),
+        );
+    }
+    existing(ctx, &id).await?;
+
+    let result = ctx
+        .page
+        .ask(
+            "replaceInNote",
+            json!({
+                "docId": id,
+                "oldText": old_text,
+                "newText": new_text,
+                "replaceAll": replace_all,
+                "acceptFormattingLoss": accept,
+            }),
+        )
+        .await?;
+    let status = result["status"].as_str().unwrap_or_default();
+    match status {
+        "changed" | "unchanged" => {
+            let revision = result["revision"].as_str().unwrap_or_default();
+            let replaced = result["replaced"].as_u64().unwrap_or(0);
+            let mut data = json!({
+                "id": id,
+                "status": status,
+                "revision": revision,
+                "replaced": replaced,
+            });
+            let text = if status == "changed" {
+                let blocks = result["blocks"].as_u64().unwrap_or(0);
+                data["blocks"] = json!(blocks);
+                format!(
+                    "Saved, {replaced} {} replaced, {blocks} {} changed. Revision: {revision}\n",
+                    plural(replaced, "passage"),
+                    plural(blocks, "block")
+                )
+            } else {
+                format!("Nothing changed. Revision: {revision}\n")
+            };
+            Ok(Answer::new(text, data))
+        }
+        "not_found" => Err(
+            "old_text is not in the note, so nothing was written. Copy it exactly from \
+             read_note, including punctuation and line breaks."
+                .to_string(),
+        ),
+        "ambiguous" => Err(format!(
+            "old_text appears {} times, so nothing was written. Add words around it so it \
+             appears once, or send replace_all: true to change every one.",
+            result["count"].as_u64().unwrap_or(0)
+        )),
+        "lossy" => Err(lossy_message(
+            &result,
+            "Change a passage outside those blocks, or send accept_formatting_loss: true if \
+             the user is happy to lose that.",
+        )?),
         other => Err(format!("Oyot's window answered {other:?}.")),
     }
 }

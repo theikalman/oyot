@@ -21,6 +21,7 @@ import {
     createNoteFromHtml,
     createNoteWith,
     editNote,
+    replaceInNote,
     toggleTodo,
     type WriteDeps,
 } from './writes';
@@ -135,6 +136,15 @@ export async function handleMcpRequest(
                 text(params, 'docId'),
                 text(params, 'markdown'),
                 text(params, 'revision'),
+                params.acceptFormattingLoss === true,
+                deps,
+            );
+        case 'replaceInNote':
+            return replaceInNote(
+                text(params, 'docId'),
+                text(params, 'oldText'),
+                text(params, 'newText'),
+                params.replaceAll === true,
                 params.acceptFormattingLoss === true,
                 deps,
             );
