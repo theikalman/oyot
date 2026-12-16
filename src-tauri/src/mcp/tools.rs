@@ -19,6 +19,7 @@ use parking_lot::Mutex;
 use rmcp::model::{CallToolResult, ContentBlock, JsonObject, Tool, ToolAnnotations};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -98,12 +99,15 @@ fn index_tools() -> Vec<Tool> {
         ),
         tool(
             "list_notes",
-            "List notes and journals, newest first.",
+            "List notes and journals, most recently changed first.",
             json!({
                 "type": "object",
                 "properties": {
                     "type": kind,
                     "pinned": { "type": "boolean", "description": "Only pinned notes, or only unpinned ones." },
+                    "sort": { "type": "string", "enum": ["updated", "created"], "default": "updated", "description": "Order by last change (the default) or by creation, newest first." },
+                    "updated_after": { "type": "string", "description": "Only notes changed on or after this day (YYYY-MM-DD, your local day) or RFC 3339 time." },
+                    "updated_before": { "type": "string", "description": "Only notes changed on or before this day (YYYY-MM-DD, your local day) or RFC 3339 time." },
                     "limit": { "type": "integer", "minimum": 1, "maximum": LIST_MAX, "default": LIST_DEFAULT },
                     "offset": { "type": "integer", "minimum": 0, "default": 0 }
                 }
@@ -117,7 +121,12 @@ fn index_tools() -> Vec<Tool> {
                 "properties": {
                     "checked": { "type": "boolean", "description": "Only done tasks, or only open ones." },
                     "note_id": { "type": "string", "description": "Only the tasks in this note." },
-                    "limit": { "type": "integer", "minimum": 1, "maximum": TODOS_MAX, "default": TODOS_DEFAULT }
+                    "type": kind,
+                    "from": { "type": "string", "description": "Only tasks in journals from this day on (YYYY-MM-DD, inclusive). Tasks in notes are left out, since a note has no day." },
+                    "to": { "type": "string", "description": "Only tasks in journals up to this day (YYYY-MM-DD, inclusive). Tasks in notes are left out, since a note has no day." },
+                    "tag": { "type": "string", "description": "Only tasks tagged with it: in their own text, or in a note (not a journal) that carries it." },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": TODOS_MAX, "default": TODOS_DEFAULT },
+                    "offset": { "type": "integer", "minimum": 0, "default": 0 }
                 }
             }),
         ),
@@ -285,15 +294,29 @@ fn search_notes(db: &Connection, args: &Args) -> Result<Answer, String> {
 fn list_notes(db: &Connection, args: &Args) -> Result<Answer, String> {
     let kind = args.kind()?;
     let pinned = args.optional_bool("pinned")?;
+    let by_creation = match args.optional_str("sort")? {
+        None | Some("updated") => false,
+        Some("created") => true,
+        Some(_) => return Err("sort must be \"updated\" or \"created\".".to_string()),
+    };
+    let after = args.day("updated_after", false)?;
+    let before = args.day("updated_before", true)?;
     let limit = args.count("limit", LIST_DEFAULT, 1, LIST_MAX)? as usize;
     let offset = args.count("offset", 0, 0, u64::MAX)? as usize;
 
-    let matching: Vec<DocumentSummary> = query_all_documents(db)?
+    let mut matching: Vec<DocumentSummary> = query_all_documents(db)?
         .documents
         .into_iter()
         .filter(|d| kind.is_none_or(|k| d.doc_type == k))
         .filter(|d| pinned.is_none_or(|p| d.pinned == p))
+        .filter(|d| after.is_none_or(|t| d.updated_at >= t))
+        .filter(|d| before.is_none_or(|t| d.updated_at <= t))
         .collect();
+    // The shared query is newest created first. A stable sort keeps that
+    // order between notes changed at the same moment.
+    if !by_creation {
+        matching.sort_by_key(|d| std::cmp::Reverse(d.updated_at));
+    }
     let total = matching.len();
     let page: Vec<&DocumentSummary> = matching.iter().skip(offset).take(limit).collect();
     let next = (offset + page.len() < total).then_some(offset + page.len());
@@ -323,18 +346,61 @@ fn list_notes(db: &Connection, args: &Args) -> Result<Answer, String> {
 fn list_todos(db: &Connection, args: &Args) -> Result<Answer, String> {
     let checked = args.optional_bool("checked")?;
     let note_id = args.optional_str("note_id")?;
+    let kind = args.kind()?;
+    // Journals are titled by their day, so a bound is compared as one.
+    let from = args.day("from", false)?.map(day);
+    let to = args.day("to", true)?.map(day);
+    let tag = match args.optional_str("tag")? {
+        None => None,
+        Some(raw) => match normalize_tag(raw) {
+            tag if tag.is_empty() => return Err("A tag needs a name.".to_string()),
+            tag => Some(tag),
+        },
+    };
     let limit = args.count("limit", TODOS_DEFAULT, 1, TODOS_MAX)? as usize;
+    let offset = args.count("offset", 0, 0, u64::MAX)? as usize;
+
+    let mut tagged: HashSet<String> = HashSet::new();
+    if let Some(tag) = &tag {
+        let mut stmt = db
+            .prepare("SELECT document_id FROM document_tags WHERE name = ?1")
+            .map_err(|e| e.to_string())?;
+        let ids = stmt
+            .query_map(params![tag], |row| row.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        for id in ids {
+            tagged.insert(id.map_err(|e| e.to_string())?);
+        }
+    }
 
     let matching: Vec<_> = query_all_todos(db)?
         .into_iter()
         .filter(|t| checked.is_none_or(|c| t.checked == c))
         .filter(|t| note_id.is_none_or(|id| t.document_id == id))
+        .filter(|t| kind.is_none_or(|k| t.doc_type == k))
+        .filter(|t| {
+            // A note has no day, so a day range leaves notes out.
+            if from.is_none() && to.is_none() {
+                return true;
+            }
+            t.doc_type == "journal"
+                && from.as_ref().is_none_or(|f| t.document_title >= *f)
+                && to.as_ref().is_none_or(|e| t.document_title <= *e)
+        })
+        .filter(|t| {
+            let Some(tag) = &tag else { return true };
+            // A journal is about many things, so its tags say nothing of
+            // one task. A note's tags do.
+            (t.doc_type == "note" && tagged.contains(&t.document_id)) || text_has_tag(&t.text, tag)
+        })
         .collect();
     let total = matching.len();
+    let page: Vec<_> = matching.iter().skip(offset).take(limit).collect();
+    let next = (offset + page.len() < total).then_some(offset + page.len());
 
     let mut text = String::new();
     let mut last_note: Option<&str> = None;
-    for todo in matching.iter().take(limit) {
+    for todo in &page {
         if last_note != Some(todo.document_id.as_str()) {
             if last_note.is_some() {
                 text.push('\n');
@@ -355,12 +421,14 @@ fn list_todos(db: &Connection, args: &Args) -> Result<Answer, String> {
     if text.is_empty() {
         text = "No tasks.\n".to_string();
     }
-    if total > limit {
-        text.push_str(&format!("\n{limit} of {total} shown.\n"));
+    if let Some(next) = next {
+        text.push_str(&format!(
+            "\n{} of {total} shown. Pass offset {next} for more.\n",
+            page.len()
+        ));
     }
-    let todos: Vec<Value> = matching
+    let todos: Vec<Value> = page
         .iter()
-        .take(limit)
         .map(|t| {
             json!({
                 "note_id": t.document_id,
@@ -376,7 +444,7 @@ fn list_todos(db: &Connection, args: &Args) -> Result<Answer, String> {
     Ok(Answer {
         images: Vec::new(),
         text,
-        data: json!({ "todos": todos, "total": total }),
+        data: json!({ "todos": todos, "total": total, "next_offset": next }),
     })
 }
 
@@ -496,6 +564,59 @@ fn normalize_tag(raw: &str) -> String {
         .to_string()
 }
 
+/// Whether a task's text carries `#tag`, where `tag` is as the index stores
+/// it. A name can hold spaces, so it ends where a name character does not
+/// follow.
+fn text_has_tag(text: &str, tag: &str) -> bool {
+    let text = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    let needle = format!("#{tag}");
+    text.match_indices(&needle).any(|(at, found)| {
+        text[at + found.len()..]
+            .chars()
+            .next()
+            .is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == '-'))
+    })
+}
+
+/// A day (`YYYY-MM-DD`, the user's local day) or an RFC 3339 time, as
+/// milliseconds. A day is both bounds of itself: its first moment, or with
+/// `end_of_day` its last, so a range of days includes both ends.
+pub(super) fn day_bound(raw: &str, end_of_day: bool) -> Result<i64, String> {
+    use chrono::{Duration, Local, NaiveDate, TimeZone};
+    let raw = raw.trim();
+    if let Ok(time) = chrono::DateTime::parse_from_rfc3339(raw) {
+        return Ok(time.timestamp_millis());
+    }
+    let bad = || {
+        format!(
+            "\"{raw}\" is not a day. Use YYYY-MM-DD, such as 2026-12-16, or an RFC 3339 time, such as 2026-12-16T09:00:00+07:00."
+        )
+    };
+    let date = NaiveDate::parse_from_str(raw, "%Y-%m-%d").map_err(|_| bad())?;
+    // Midnight may not exist where the clocks skip it, so take the first
+    // moment of the day that does.
+    let start_of = |date: NaiveDate| {
+        let midnight = date.and_hms_opt(0, 0, 0)?;
+        (0..=3)
+            .find_map(|hours| {
+                Local
+                    .from_local_datetime(&(midnight + Duration::hours(hours)))
+                    .earliest()
+            })
+            .map(|t| t.timestamp_millis())
+    };
+    let ms = if end_of_day {
+        date.succ_opt().and_then(start_of).map(|next| next - 1)
+    } else {
+        start_of(date)
+    };
+    ms.ok_or_else(bad)
+}
+
 pub(super) fn day(ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(ms)
         .map(|t| {
@@ -558,6 +679,13 @@ impl Args {
         }
     }
 
+    /// A day or time argument, as `day_bound` reads it.
+    pub(super) fn day(&self, key: &str, end_of_day: bool) -> Result<Option<i64>, String> {
+        self.optional_str(key)?
+            .map(|raw| day_bound(raw, end_of_day).map_err(|e| format!("{key}: {e}")))
+            .transpose()
+    }
+
     fn kind(&self) -> Result<Option<&str>, String> {
         match self.optional_str("type")? {
             None => Ok(None),
@@ -576,6 +704,32 @@ mod tests {
         assert_eq!(normalize_tag("#House  Move "), "house move");
         assert_eq!(normalize_tag("  ##Travel"), "travel");
         assert_eq!(normalize_tag(&"x".repeat(80)).len(), 50);
+    }
+
+    #[test]
+    fn a_day_is_both_ends_of_the_users_local_day() {
+        let start = day_bound("2026-12-16", false).unwrap();
+        let end = day_bound("2026-12-16", true).unwrap();
+        assert_eq!(day(start), "2026-12-16");
+        assert_eq!(day(end), "2026-12-16");
+        assert_eq!(day(start - 1), "2026-12-15");
+        assert_eq!(day(end + 1), "2026-12-17");
+        assert_eq!(
+            day_bound("2026-12-16T09:00:00+07:00", true),
+            Ok(1_797_386_400_000)
+        );
+        let error = day_bound("next week", false).unwrap_err();
+        assert!(error.contains("YYYY-MM-DD"), "{error}");
+        assert!(day_bound("2026-02-30", false).is_err());
+    }
+
+    #[test]
+    fn a_task_carries_a_tag_only_by_its_whole_name() {
+        assert!(text_has_tag("Book the flight #Travel", "travel"));
+        assert!(text_has_tag("pack #house  move now", "house move"));
+        assert!(text_has_tag("pack #travel, then go", "travel"));
+        assert!(!text_has_tag("pack #travelling", "travel"));
+        assert!(!text_has_tag("travel", "travel"));
     }
 
     #[test]
