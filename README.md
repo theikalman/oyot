@@ -159,20 +159,33 @@ use your notes through Oyot itself, over the Model Context Protocol. Turn it on
 in Settings > AI assistants, which also gives the exact setup for each:
 
 - **Read only** lets it search and read notes and journals, list todos, tags
-  and backlinks, and look at the images in a note.
-- **Read and write** also lets it create and rename notes, rewrite one, add to
-  a note or a day's journal, and tick tasks. Its changes are made the way
-  your own are: into the open editor, and on to your other devices. A
-  rewrite is checked against the version it read, so nothing typed in the
-  meantime is lost, and it changes only the parts of the note that changed.
+  and backlinks, and look at the images in a note. It can ask by date (the
+  tasks up to today, a week of journals, notes changed since Monday), read
+  one section of a long note by its heading, and read several notes at
+  once.
+- **Read and write** also lets it create and rename notes, rewrite one or
+  change a single passage of it, add to a note, to one section of it or to a
+  day's journal, and tick tasks. Its changes are made the way your own are:
+  into the open editor, and on to your other devices. An edit is checked
+  against the version it read, so nothing typed in the meantime is lost, and
+  it changes only the parts of the note that changed.
 - Nothing lets it delete a note.
+
+Your notes are also offered as resources, so a client that can attach one,
+such as Claude Code with an `@` mention, can bring a note into the
+conversation. A few ready-made prompts start a daily or weekly review, find
+notes on a topic, or, with write access, add a thought to today's journal.
+Settings gives the setup for Claude Desktop, Claude Code, Cursor, VS Code and
+Codex.
 
 The assistant launches `oyot --mcp`, which talks to the running app over a
 local socket, and starts Oyot in the tray if it is not running. On macOS and
 Linux only your user account can open that socket; on Windows it is a named
 pipe that refuses other machines.
 [ADR 0037](./docs/decisions/0037-let-mcp-clients-read-and-edit-notes-through-the-running-app.md)
-has the design, and what it gives up.
+has the design, and what it gives up, and
+[ADR 0048](./docs/decisions/0048-make-the-mcp-server-easier-for-agents.md)
+what was added to make it easier for assistants.
 
 ## Platforms
 
