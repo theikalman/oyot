@@ -2269,3 +2269,124 @@ async fn read_write_offers_resources_too() {
     let listed = client.request("resources/list", json!({})).await;
     assert_eq!(listed["result"]["resources"].as_array().unwrap().len(), 3);
 }
+
+impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
+    async fn prompts(&mut self) -> Vec<String> {
+        let response = self.request("prompts/list", json!({})).await;
+        response["result"]["prompts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["name"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    async fn prompt(&mut self, name: &str, arguments: Value) -> Value {
+        self.request(
+            "prompts/get",
+            json!({ "name": name, "arguments": arguments }),
+        )
+        .await
+    }
+}
+
+fn prompt_text(reply: &Value) -> String {
+    reply["result"]["messages"][0]["content"]["text"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn error_message(reply: &Value) -> String {
+    reply["error"]["message"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
+}
+
+#[tokio::test]
+async fn the_instructions_carry_todays_date_and_how_journals_are_named() {
+    let (_client, info) = connected(Access::ReadOnly).await;
+    let instructions = info["result"]["instructions"].as_str().unwrap();
+    let today = chrono::Local::now();
+    assert!(instructions.contains(&today.format("%Y-%m-%d").to_string()));
+    assert!(instructions.contains(&format!("UTC{}", today.format("%:z"))));
+    assert!(instructions.contains("YYYY-MM-DD"));
+    assert!(instructions.contains(&today.format("%-d %b %Y").to_string()));
+    assert!(instructions.contains("oyot://note/<id>"));
+    assert!(instructions.len() < 1_400, "{}", instructions.len());
+    assert!(!instructions.contains('\u{2014}'));
+}
+
+#[tokio::test]
+async fn prompts_follow_the_access_level() {
+    let (mut client, info) = connected(Access::ReadOnly).await;
+    assert!(info["result"]["capabilities"]["prompts"].is_object());
+    assert_eq!(
+        client.prompts().await,
+        ["daily_review", "weekly_review", "find_notes"]
+    );
+    let (mut client, _) = connected(Access::ReadWrite).await;
+    assert_eq!(
+        client.prompts().await,
+        ["daily_review", "weekly_review", "find_notes", "capture"]
+    );
+    let (mut client, _) = connected(Access::Off).await;
+    assert!(client.prompts().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_prompt_names_its_steps_and_tools() {
+    let (mut client, _) = connected(Access::ReadWrite).await;
+    let reply = client
+        .prompt("daily_review", json!({ "date": "2026-10-20" }))
+        .await;
+    assert_eq!(reply["result"]["messages"][0]["role"], "user");
+    let body = prompt_text(&reply);
+    assert!(body.contains("2026-10-20") && body.contains("get_journal"));
+
+    // A week starts on its Monday: 2026-10-20 is a Tuesday.
+    let reply = client
+        .prompt("weekly_review", json!({ "week_of": "2026-10-20" }))
+        .await;
+    let body = prompt_text(&reply);
+    assert!(body.contains("2026-10-19 to 2026-10-25") && body.contains("get_journal"));
+
+    let reply = client
+        .prompt("find_notes", json!({ "topic": "Kyoto" }))
+        .await;
+    let body = prompt_text(&reply);
+    assert!(body.contains("Kyoto") && body.contains("search_notes") && body.contains("read_note"));
+
+    let reply = client.prompt("capture", json!({ "text": "buy tea" })).await;
+    let body = prompt_text(&reply);
+    assert!(body.contains("buy tea") && body.contains("append_to_journal"));
+}
+
+#[tokio::test]
+async fn a_prompt_without_its_argument_or_with_a_bad_one_is_refused() {
+    let (mut client, _) = connected(Access::ReadWrite).await;
+    let reply = client.prompt("find_notes", json!({})).await;
+    assert!(error_message(&reply).contains("topic"));
+    let reply = client.prompt("capture", json!({ "text": "  " })).await;
+    assert!(error_message(&reply).contains("text"));
+    let reply = client
+        .prompt("daily_review", json!({ "date": "yesterday" }))
+        .await;
+    assert!(error_message(&reply).contains("YYYY-MM-DD"));
+    // The day is optional.
+    let reply = client.prompt("daily_review", json!({})).await;
+    assert!(!prompt_text(&reply).is_empty());
+}
+
+#[tokio::test]
+async fn an_unknown_prompt_or_one_the_access_level_does_not_offer_is_refused() {
+    let (mut client, _) = connected(Access::ReadOnly).await;
+    for name in ["no_such_prompt", "capture"] {
+        let reply = client.prompt(name, json!({ "text": "x" })).await;
+        assert!(error_message(&reply).contains("no prompt"));
+    }
+    let (mut client, _) = connected(Access::Off).await;
+    let reply = client.prompt("find_notes", json!({ "topic": "x" })).await;
+    assert!(reply["error"].is_object());
+}
