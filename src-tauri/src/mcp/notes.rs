@@ -37,7 +37,12 @@ const MIN_IMAGE_BUDGET: usize = 30_000;
 const ATTACHMENT_SCHEME: &str = "oyot-attachment://";
 const INLINE_SCHEME: &str = "oyot-inline-image://";
 
-const NAMES: [&str; 3] = ["read_note", "get_journal", "read_attachment"];
+const NAMES: [&str; 4] = [
+    "read_note",
+    "get_journal",
+    "get_journals",
+    "read_attachment",
+];
 
 pub fn handles(name: &str) -> bool {
     NAMES.contains(&name)
@@ -67,14 +72,26 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "get_journal",
-            "Read the journal for a day, if there is one.",
+            "Read the journal for a day, if there is one. Today's when no day is given.",
             json!({
                 "type": "object",
                 "properties": {
-                    "date": { "type": "string", "description": "The day, as YYYY-MM-DD." },
+                    "date": { "type": "string", "description": "The day, as YYYY-MM-DD. Defaults to today." },
                     "include_images": include_images
+                }
+            }),
+        ),
+        tool(
+            "get_journals",
+            "Read the journals from one day to another, oldest first, without images \
+             (use get_journal with include_images for those). At most 31 days.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "from": { "type": "string", "description": "The first day, as YYYY-MM-DD." },
+                    "to": { "type": "string", "description": "The last day, as YYYY-MM-DD. Defaults to today." }
                 },
-                "required": ["date"]
+                "required": ["from"]
             }),
         ),
         tool(
@@ -102,6 +119,7 @@ pub async fn answer(ctx: &Arc<Context>, name: &str, args: &Args) -> Result<Answe
             read_note(ctx, id, include).await
         }
         "get_journal" => get_journal(ctx, args).await,
+        "get_journals" => get_journals(ctx, args).await,
         "read_attachment" => read_attachment(ctx, args).await,
         _ => Err(format!("There is no tool called {name:?}.")),
     }
@@ -395,28 +413,138 @@ fn stored_attachments(
     Ok(out)
 }
 
+/// The id of the day's journal, if there is one.
+async fn find_journal(ctx: &Arc<Context>, date: &str) -> Result<Option<String>, String> {
+    let id = journal_id(date)?;
+    ctx.sql(move |db| {
+        db.query_row(
+            "SELECT id FROM documents WHERE type = 'journal' AND id = ?1 AND is_deleted = 0",
+            params![id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+fn today() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
 async fn get_journal(ctx: &Arc<Context>, args: &Args) -> Result<Answer, String> {
-    let date = args.required_str("date")?.to_string();
+    let given = args.optional_str("date")?;
+    let date = given.map_or_else(today, str::to_string);
     let include = args.optional_bool("include_images")?.unwrap_or(false);
-    let id = journal_id(&date)?;
-    let id: Option<String> = ctx
-        .sql(move |db| {
-            db.query_row(
-                "SELECT id FROM documents WHERE type = 'journal' AND id = ?1 AND is_deleted = 0",
-                params![id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|e| e.to_string())
-        })
-        .await?;
-    match id {
-        Some(id) => read_note(ctx, id, include).await,
-        None => Ok(Answer::new(
-            format!("There is no journal for {date}.\n"),
-            json!({ "date": date, "found": false }),
-        )),
+    match find_journal(ctx, &date).await? {
+        Some(id) => {
+            let mut answer = read_note(ctx, id, include).await?;
+            answer.data["date"] = json!(date);
+            Ok(answer)
+        }
+        None => {
+            let which = if given.is_none() { " (today)" } else { "" };
+            Ok(Answer::new(
+                format!("There is no journal for {date}{which}.\n"),
+                json!({ "date": date, "found": false }),
+            ))
+        }
     }
+}
+
+/// Most days one `get_journals` call reads.
+const MAX_JOURNAL_DAYS: usize = 31;
+
+async fn get_journals(ctx: &Arc<Context>, args: &Args) -> Result<Answer, String> {
+    let day_of = |key: &str, raw: &str| {
+        chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d")
+            .map_err(|_| format!("{key} must be a day, as YYYY-MM-DD."))
+    };
+    let from = day_of("from", args.required_str("from")?)?;
+    let to = match args.optional_str("to")? {
+        Some(to) => day_of("to", to)?,
+        None => day_of("to", &today())?,
+    };
+    if from > to {
+        return Err(format!(
+            "from ({from}) is after to ({to}). Give the earlier day as from."
+        ));
+    }
+    let count = (to - from).num_days() as usize + 1;
+    if count > MAX_JOURNAL_DAYS {
+        return Err(format!(
+            "That is {count} days; at most {MAX_JOURNAL_DAYS} can be read at once. \
+             Ask for a shorter range, and then the rest."
+        ));
+    }
+
+    let mut text = String::new();
+    let (mut journals, mut missing, mut left_out) = (Vec::new(), Vec::new(), Vec::new());
+    let mut room = MAX_MARKDOWN;
+    for date in from.iter_days().take(count).map(|d| d.to_string()) {
+        let Some(id) = find_journal(ctx, &date).await? else {
+            missing.push(date);
+            continue;
+        };
+        if room == 0 {
+            left_out.push(date);
+            continue;
+        }
+        let read = read_note(ctx, id.clone(), false).await?;
+        let revision = read.data["revision"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let mut markdown = read.data["markdown"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let mut truncated = read.data["truncated"] == true;
+        if markdown.len() > room {
+            let mut cut = room;
+            while !markdown.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            markdown.truncate(cut);
+            markdown.push_str("\n\n[Cut short: this answer is out of room.]\n");
+            truncated = true;
+            room = 0;
+        } else {
+            room -= markdown.len();
+        }
+        text.push_str(&format!(
+            "=== {date} (id: {id}, revision: {revision}) ===\n\n{markdown}\n\n"
+        ));
+        journals.push(json!({
+            "date": date,
+            "id": id,
+            "revision": revision,
+            "markdown": markdown,
+            "truncated": truncated,
+        }));
+    }
+    if !missing.is_empty() {
+        text.push_str(&format!("No journal for: {}.\n", missing.join(", ")));
+    }
+    if !left_out.is_empty() {
+        text.push_str(&format!(
+            "Left out, as this answer is full: {}. Read them with get_journal.\n",
+            left_out.join(", ")
+        ));
+    }
+    if journals.is_empty() && left_out.is_empty() {
+        text = format!("There are no journals from {from} to {to}.\n");
+    }
+    Ok(Answer::new(
+        text,
+        json!({
+            "from": from.to_string(),
+            "to": to.to_string(),
+            "journals": journals,
+            "missing": missing,
+            "left_out": left_out,
+        }),
+    ))
 }
 
 /// A journal's id, from its day: the title is the day as `YYYY-MM-DD`, and
