@@ -18,32 +18,36 @@ Status is one of: Not started, In progress, PR open, Merged, Dropped.
 
 ### Phase 1: independent tasks, built in parallel
 
-| Task | What                                                          | Branch                          | PR                                                  | Status  |
-| ---- | ------------------------------------------------------------- | ------------------------------- | --------------------------------------------------- | ------- |
-| A    | `replace_in_note`: change a passage by exact match            | `feat/mcp-replace-in-note`      | [#121](https://github.com/theikalman/oyot/pull/121) | PR open |
-| B    | Search that handles natural-language queries                  | `feat/mcp-search-any-word`      | [#116](https://github.com/theikalman/oyot/pull/116) | PR open |
-| C    | Ordering and date filters for `list_notes` and `list_todos`   | `feat/mcp-list-dates`           | [#118](https://github.com/theikalman/oyot/pull/118) | PR open |
-| D    | Journals: `get_journals` for a range, `get_journal` today     | `feat/mcp-journal-range`        | [#122](https://github.com/theikalman/oyot/pull/122) | PR open |
-| E    | `read_note` says a note's tags, links, backlinks and pin      | `feat/mcp-read-note-metadata`   | [#114](https://github.com/theikalman/oyot/pull/114) | PR open |
-| F    | Sections: `get_outline`, read and append by heading           | `feat/mcp-sections`             | [#123](https://github.com/theikalman/oyot/pull/123) | PR open |
-| G    | Notes and journals as MCP resources                           | `feat/mcp-resources`            | [#120](https://github.com/theikalman/oyot/pull/120) | PR open |
-| H    | Server instructions with today's date, and MCP prompts        | `feat/mcp-instructions-prompts` | [#117](https://github.com/theikalman/oyot/pull/117) | PR open |
-| I    | Tool metadata: output schemas, titles, hints, text/data agree | `feat/mcp-tool-metadata`        | [#119](https://github.com/theikalman/oyot/pull/119) | PR open |
-| J    | A shorter revision                                            | `feat/mcp-short-revision`       | [#112](https://github.com/theikalman/oyot/pull/112) | PR open |
-| K    | Setup snippets for Cursor, VS Code and Codex                  | `feat/mcp-more-clients`         | [#113](https://github.com/theikalman/oyot/pull/113) | PR open |
-| L    | `read_notes`: several notes in one call                       | `feat/mcp-read-notes`           | [#115](https://github.com/theikalman/oyot/pull/115) | PR open |
+| Task | What                                                          | Branch                          | PR                                                  | Status |
+| ---- | ------------------------------------------------------------- | ------------------------------- | --------------------------------------------------- | ------ |
+| A    | `replace_in_note`: change a passage by exact match            | `feat/mcp-replace-in-note`      | [#121](https://github.com/theikalman/oyot/pull/121) | Merged |
+| B    | Search that handles natural-language queries                  | `feat/mcp-search-any-word`      | [#116](https://github.com/theikalman/oyot/pull/116) | Merged |
+| C    | Ordering and date filters for `list_notes` and `list_todos`   | `feat/mcp-list-dates`           | [#118](https://github.com/theikalman/oyot/pull/118) | Merged |
+| D    | Journals: `get_journals` for a range, `get_journal` today     | `feat/mcp-journal-range`        | [#122](https://github.com/theikalman/oyot/pull/122) | Merged |
+| E    | `read_note` says a note's tags, links, backlinks and pin      | `feat/mcp-read-note-metadata`   | [#114](https://github.com/theikalman/oyot/pull/114) | Merged |
+| F    | Sections: `get_outline`, read and append by heading           | `feat/mcp-sections`             | [#123](https://github.com/theikalman/oyot/pull/123) | Merged |
+| G    | Notes and journals as MCP resources                           | `feat/mcp-resources`            | [#120](https://github.com/theikalman/oyot/pull/120) | Merged |
+| H    | Server instructions with today's date, and MCP prompts        | `feat/mcp-instructions-prompts` | [#117](https://github.com/theikalman/oyot/pull/117) | Merged |
+| I    | Tool metadata: output schemas, titles, hints, text/data agree | `feat/mcp-tool-metadata`        | [#119](https://github.com/theikalman/oyot/pull/119) | Merged |
+| J    | A shorter revision                                            | `feat/mcp-short-revision`       | [#112](https://github.com/theikalman/oyot/pull/112) | Merged |
+| K    | Setup snippets for Cursor, VS Code and Codex                  | `feat/mcp-more-clients`         | [#113](https://github.com/theikalman/oyot/pull/113) | Merged |
+| L    | `read_notes`: several notes in one call                       | `feat/mcp-read-notes`           | [#115](https://github.com/theikalman/oyot/pull/115) | Merged |
 
 ### Phase 2: after Phase 1 has merged
 
-| Task | What                                                                        | Status      |
-| ---- | --------------------------------------------------------------------------- | ----------- |
-| P1   | Output schemas for the tools Phase 1 added, and for the shapes it changed   | Not started |
-| P2   | Cross-references: descriptions, instructions and prompts name the new tools | Not started |
-| P3   | Date bounds on `search_notes`, using the day parser from task C             | Not started |
-| P4   | ADR 0048, recording what was built and where it differs from this plan      | Not started |
-| P5   | Try the whole set by hand in Claude Desktop and Claude Code                 | Not started |
-| P6   | One `read_note` path for a whole note and a section                         | Not started |
-| P7   | Small gaps found while building Phase 1                                     | Not started |
+All of Phase 1 merged on 2026-12-17. P1 to P3, P6 and P7 are built in
+parallel, like Phase 1. P4 is written by the orchestrating session, and P5 is
+done by hand.
+
+| Task | What                                                                        | Branch                        | PR  | Status      |
+| ---- | --------------------------------------------------------------------------- | ----------------------------- | --- | ----------- |
+| P1   | Output schemas and titles for the tools Phase 1 added                       | `feat/mcp-new-tool-schemas`   |     | In progress |
+| P2   | Cross-references: descriptions, instructions and prompts name the new tools | `feat/mcp-point-to-new-tools` |     | In progress |
+| P3   | Date bounds on `search_notes`, using the day parser from task C             | `feat/mcp-search-dates`       |     | In progress |
+| P4   | ADR 0048 and the README, recording what was built                           | `docs/adr-0048-mcp-agents`    |     | In progress |
+| P5   | Try the whole set by hand in Claude Desktop and Claude Code                 | (by hand)                     |     | Not started |
+| P6   | One `read_note` path for a whole note and a section                         | `refactor/mcp-one-read-path`  |     | In progress |
+| P7   | Small gaps found while building Phase 1                                     | `fix/mcp-small-gaps`          |     | In progress |
 
 ### Suggested merge order
 
@@ -572,30 +576,113 @@ once a neighbour merges.
 
 ## Phase 2 tasks
 
-**P1. Output schemas for the new tools.** `get_journals`, `get_outline`,
-`read_notes` and `replace_in_note`, plus the fields Phase 1 added to existing
-answers, in task I's `schemas.rs`.
+The rules for Phase 1 apply. No Phase 2 task adds a tool, so the tool-list
+counts stay as they are on `main`: 12 read-only tools and 20 with Read and
+write.
 
-**P2. Cross-references.**
+Where they touch the same code:
 
-- The instructions name `replace_in_note`, `get_journals`, `get_outline`
-  and reading by heading.
-- `read_note`'s description says a section is changed with `replace_in_note`.
-- `weekly_review` uses `get_journals`.
-- `tools/list` stays as small as it can.
+| Code                                  | Tasks  | What conflicts                                              |
+| ------------------------------------- | ------ | ----------------------------------------------------------- |
+| `notes.rs`, `tools()` and `read_note` | P2, P6 | P2 edits `read_note`'s description, P6 its body             |
+| `tools.rs`                            | P3, P7 | P3 changes `search_notes`, P7 `list_todos` and `list_notes` |
+| `tests.rs`, the end of the file       | all    | Each adds tests at the end. Keep every side's               |
+| `schemas.rs`                          | P1, P7 | P7 adds `created` to `append_to_journal`'s data             |
 
-**P3. Date bounds on search.** `updated_after` and `updated_before` on
-`search_notes`, through task C's `day_bound`.
+### P1. Output schemas and titles for the tools Phase 1 added
 
-**P4. ADR 0048.** What was decided and why, in the repo's ADR form, including
-where the build differs from this plan. It covers:
+**Why.** Task I gave every tool on `main` at the time a title and, except the
+three that can send images, an output schema. Four tools came after it.
 
-- the exact match as the guard
-- falling back to any word rather than using a stopword list
-- resources
-- the shorter revision
+**Changes, in `src-tauri/src/mcp/schemas.rs`:**
 
-**P5. By hand.** The whole set in Claude Desktop and Claude Code:
+- A title and an output schema for `get_journals`, `get_outline`,
+  `read_notes` and `replace_in_note`, built from their real answers. None of
+  the four sends images, so all four get a schema.
+- Bring the existing schemas up to date with what Phase 1 added, still
+  permissive:
+  - `search_notes`: `matched` (`all` or `any`), and `updated_at` and
+    `in_email` on a result
+  - `list_todos`: `next_offset`, an integer or null
+- Change `every_tool_has_a_title_and_reaches_only_the_users_notes` back to
+  every listed tool. Each needs a title, and each except `read_note`,
+  `get_journal` and `read_attachment` needs a schema. A tool added later
+  then fails the test until it has both, which is the point now that none
+  is in flight.
+- Add calls to the four new tools to the tests that check a tool's data
+  against its schema, through the fake page where the tool needs the page.
+
+### P2. Cross-references: the instructions, descriptions and prompts name the new tools
+
+**Why.** Tasks H, F and others were told to name only tools already on
+`main`, so nothing yet points an assistant to `replace_in_note`,
+`get_journals`, `get_outline` or `read_notes`.
+
+**Changes:**
+
+- `instructions()` in `server.rs`:
+  - prefer `replace_in_note` for a small change, and keep `edit_note` for a
+    rewrite
+  - `get_journals` reads a range of days
+  - `get_outline`, then `read_note` with `heading`, for a long note
+  - `read_notes` reads several notes at once
+  - `list_todos` with `to` gives the tasks up to a day
+
+  Stay under about 1,500 characters, worded true at every access level.
+
+- `read_note`'s description says a section is changed with
+  `replace_in_note`. `append_to_note`'s description mentions
+  `under_heading` only if it doesn't already.
+- Prompts in `prompts.rs`:
+  - `weekly_review` reads the week with one `get_journals` call
+  - `daily_review` lists open tasks with `list_todos(checked: false, to: <day>)`
+  - `find_notes` reads the best matches with `read_notes`
+- **`tools/list` size.** Measure the JSON of `tools/list` with Read and write
+  before and after. Trim wording that repeats what a schema already says.
+  Add a test that fails if it grows past a budget with some headroom, and
+  give the numbers in the PR.
+
+**Files.** `src-tauri/src/mcp/server.rs`, `prompts.rs`, `notes.rs` and
+`writes.rs` (descriptions only), and `tests.rs`.
+
+### P3. Date bounds on `search_notes`
+
+**Why.** "What did I write about X last month" needs a search limited to
+dates. Task B left this for later, so that it would use task C's day parser
+rather than write a second one.
+
+**Changes:**
+
+- `search_notes` takes `updated_after` and `updated_before`, parsed with
+  `Args::day` and `day_bound` from `tools.rs` exactly as `list_notes` takes
+  them: a local day, inclusive, or an RFC 3339 time.
+- The bounds apply in SQL in `run_agent_search`, to the note hits and to the
+  email hits by the note holding the email. They apply before the fallback
+  to any word, so a fallback never brings in a note outside the dates. The
+  page's `run_search` is unchanged.
+- `updated_after` later than `updated_before` is refused, the way task P7
+  refuses it for `list_notes`.
+
+**Files.** `src-tauri/src/commands/documents.rs`, `src-tauri/src/mcp/tools.rs`,
+`src-tauri/src/mcp/tests.rs`.
+
+### P4. ADR 0048 and the README
+
+Written by the orchestrating session, as `docs/adr-0048-mcp-agents`:
+
+- **ADR 0048**, in the repo's ADR form. It records what Phase 1 and 2 decided
+  and why, where the build differs from this plan, and what is still open
+  (the images question in P5).
+- **README.** The AI assistants section names what is new: changing a
+  passage, sections, ranges of journals, resources, prompts, and the other
+  clients in Settings.
+- The decisions index gets the new ADR.
+- **This tracker.** The Phase 2 rows get their PRs.
+
+### P5. By hand
+
+This needs the app built from `main` and the user's own clients. Try it in
+Claude Desktop and Claude Code:
 
 - a weekly review
 - an edit to a long note
@@ -609,20 +696,48 @@ where the build differs from this plan. It covers:
 - the settings card's client picker (task K) in the real app. Its layout was
   only checked in a harness without the app's global styles
 
-**P6. One `read_note` path.** Task F's `read_section` repeats about 70 lines
-of `read_note`: the header, the image list, the cut and the image loop. It
-was kept apart so it didn't collide with task E's changes to `read_note`.
-After both merge, fold them into one path, so a section read also shows E's
-tags, links, backlinks and pin.
+### P6. One `read_note` path for a whole note and a section
 
-**P7. Small gaps found while building Phase 1.**
+**Why.** Task F's `read_section` repeats about 70 lines of `read_note`: the
+header, the image list, the cut and the image loop. It was kept apart so it
+didn't collide with task E. So a section read doesn't show E's tags, links,
+backlinks and pin, and the two can drift apart.
 
-- `list_todos` gives nothing when `from` is after `to`, where `get_journals`
-  refuses it. Refuse it in both.
-- `append_to_journal`'s answer doesn't say whether it made the journal.
-- `npm test` has two timing tests, in `src/lib/import/html.test.ts` and
-  `src/lib/import/markdown.test.ts`, that failed while many builds ran at
-  once. Not MCP's, but worth a look if they also fail in CI.
+**Changes, in `src-tauri/src/mcp/notes.rs`:**
+
+- One internal path renders the header, lists the images, cuts a long body
+  short, and adds images when asked. `read_note` and `read_section` both
+  use it, with what differs passed in: the whole note's Markdown or one
+  section's, and that section's images.
+- `read_note(ctx, id, include_images)` keeps its signature. `read_notes`,
+  `get_journal`, `get_journals` and the resources call it.
+- A section read's header shows the tags, pin, links and backlinks, as the
+  whole note's does, plus its `Section:` line. Its data has the same fields.
+- No change to what a whole-note read answers. Its existing tests pass as
+  they are.
+
+**Tests.** A section read carries E's fields. The existing read and section
+tests pass unchanged.
+
+### P7. Small gaps found while building Phase 1
+
+**Changes:**
+
+- **Day bounds in the wrong order are refused.** `list_todos` with `from`
+  after `to`, and `list_notes` with `updated_after` after `updated_before`,
+  are refused in the wording `get_journals` uses: "from (X) is after to (Y).
+  Give the earlier day as from." Today they give nothing.
+- **`append_to_journal` says when it made the journal.** Its data gains
+  `created` (true when the day had no journal), and the text says so: "Made
+  the journal for 2026-12-17 and added to it." Add `created` to its schema in
+  `schemas.rs` as an optional field, and to the test that checks its data
+  against the schema.
+
+**Files.** `src-tauri/src/mcp/tools.rs`, `writes.rs`, `schemas.rs`, `tests.rs`.
+
+The two timing tests that failed under load during Phase 1
+(`src/lib/import/html.test.ts`, `src/lib/import/markdown.test.ts`) passed in
+CI on every PR, so they are left alone.
 
 ## Phase 1 notes
 
@@ -650,19 +765,24 @@ reported it:
 - **L (#115):** a repeated id is read once and listed under `repeated`. A note
   that would overrun the budget is left out whole, unless it is the first.
 
-### When resolving conflicts
+### What merging needed
 
-These overlaps conflict in git, but resolving them wrongly would still break
-something. The tests named catch a wrong resolution:
+Each PR was merged in the suggested order once CI's checks passed on what
+`main` would become. J, K, I, E, B, C and A merged as they were. The others
+were rebased on `main`, and the rebase is in the PR's own commits:
 
-- A with J, in `editNote`: keep J's 16-character revision match. J's test of
-  a 64-character revision catches it.
-- A with I, in `edit_note`'s handler: keep I's `blocks` in the data. I's
-  schema test catches it.
-- B with I, in `search_notes`: keep I's `in_email`. I's test catches it.
-- D, F and L also change the read-only count in
-  `the_socket_serves_clients_and_changing_the_setting_ends_their_sessions`,
-  as well as the two tool-list tests the plan names.
+- **Tool counts.** Git merged identical edits to a count silently, so a
+  count could be wrong with no conflict. D got a commit counting 18 tools
+  with Read and write. L's rebase counts 11 read-only and 19. F's counts 12
+  and 20.
+- **F's outline test** expected a 64-character revision, which J had made 16.
+  Its rebase expects 16.
+- **The other conflicts kept both sides:** `NAMES` and `answer()` in
+  `notes.rs`, new functions and tests added in the same place, `mod.rs`, and
+  `server.rs`, whose `get_info` now enables tools, resources and prompts.
+- **The overlaps the plan warned of merged as they should.** J's revision
+  match, I's `blocks` and I's `in_email` all survived, and their tests
+  passed.
 
 ## Not in this plan
 
