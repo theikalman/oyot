@@ -10,6 +10,7 @@
 use super::access::{Access, Current};
 use super::notes;
 use super::page::Page;
+use super::schemas;
 use super::writes;
 use crate::commands::documents::{
     query_all_documents, query_all_tags, query_all_todos, query_backlinks,
@@ -55,7 +56,7 @@ const TODOS_MAX: u64 = 500;
 
 /// The tools `access` allows, in the order a client shows them.
 pub fn list(access: Access) -> Vec<Tool> {
-    match access {
+    let tools = match access {
         Access::Off => Vec::new(),
         Access::ReadOnly => read_tools(),
         Access::ReadWrite => {
@@ -63,7 +64,18 @@ pub fn list(access: Access) -> Vec<Tool> {
             tools.extend(writes::tools());
             tools
         }
-    }
+    };
+    tools.into_iter().map(described).collect()
+}
+
+/// `tool` with the title and the answer's schema `schemas` has for it.
+fn described(mut tool: Tool) -> Tool {
+    tool.title = schemas::title(&tool.name).map(str::to_string);
+    tool.output_schema = match schemas::output(&tool.name) {
+        Some(Value::Object(schema)) => Some(Arc::new(schema)),
+        _ => None,
+    };
+    tool
 }
 
 fn read_tools() -> Vec<Tool> {
@@ -155,7 +167,8 @@ pub(super) fn tool(name: &'static str, description: &'static str, schema: Value)
     let Value::Object(schema) = schema else {
         unreachable!("every schema here is an object")
     };
-    Tool::new(name, description, schema).annotate(ToolAnnotations::new().read_only(true))
+    Tool::new(name, description, schema)
+        .annotate(ToolAnnotations::new().read_only(true).open_world(false))
 }
 
 /// Call `name` with `args`. Every failure is a tool error, which the client
@@ -271,7 +284,7 @@ fn search_notes(db: &Connection, args: &Args) -> Result<Answer, String> {
             "snippet": snippet,
         });
         if let Some(subject) = &hit.in_email {
-            result["inEmail"] = json!(subject);
+            result["in_email"] = json!(subject);
         }
         results.push(result);
     }

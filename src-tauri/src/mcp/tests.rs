@@ -1026,3 +1026,231 @@ async fn an_email_not_here_yet_is_asked_for_and_one_no_note_holds_is_not_read() 
     assert_eq!(orphan["isError"], true);
     assert!(text(&orphan).contains("No note holds the email"));
 }
+
+// --- what the tool list says about each tool -------------------------------
+
+/// Whether `data` fits `schema`, for the keywords `schemas` uses: type (one
+/// or several), properties, required, items and enum. Extra properties are
+/// fine, as the schemas allow them.
+fn fits(schema: &Value, data: &Value, at: &str) -> Result<(), String> {
+    if let Some(allowed) = schema.get("enum").and_then(Value::as_array) {
+        if !allowed.contains(data) {
+            return Err(format!("{at}: {data} is not one of {allowed:?}"));
+        }
+    }
+    if let Some(types) = schema.get("type") {
+        let names: Vec<&str> = match types {
+            Value::String(one) => vec![one.as_str()],
+            other => other
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t.as_str().unwrap())
+                .collect(),
+        };
+        let matches = |name: &str| match name {
+            "object" => data.is_object(),
+            "array" => data.is_array(),
+            "string" => data.is_string(),
+            "boolean" => data.is_boolean(),
+            "integer" => data.is_i64() || data.is_u64(),
+            "null" => data.is_null(),
+            other => panic!("the checker does not know the type {other}"),
+        };
+        if !names.iter().any(|name| matches(name)) {
+            return Err(format!("{at}: {data} is not {names:?}"));
+        }
+    }
+    if let (Some(fields), Some(object)) = (schema.get("properties"), data.as_object()) {
+        for name in schema
+            .get("required")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let name = name.as_str().unwrap();
+            if !object.contains_key(name) {
+                return Err(format!("{at}: {name} is missing"));
+            }
+        }
+        for (name, value) in object {
+            if let Some(field) = fields.get(name) {
+                fits(field, value, &format!("{at}.{name}"))?;
+            }
+        }
+    }
+    if let (Some(items), Some(list)) = (schema.get("items"), data.as_array()) {
+        for (n, item) in list.iter().enumerate() {
+            fits(items, item, &format!("{at}[{n}]"))?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_checker_catches_what_it_is_for() {
+    let schema = json!({
+        "type": "object",
+        "properties": { "n": { "type": ["integer", "null"] }, "k": { "enum": ["a"] } },
+        "required": ["n"]
+    });
+    assert!(fits(&schema, &json!({ "n": null, "extra": 1 }), "x").is_ok());
+    assert!(fits(&schema, &json!({}), "x").is_err());
+    assert!(fits(&schema, &json!({ "n": "1" }), "x").is_err());
+    assert!(fits(&schema, &json!({ "n": 1, "k": "b" }), "x").is_err());
+}
+
+/// The tool definitions a client was given, by name.
+async fn defined<S: AsyncRead + AsyncWrite + Unpin>(client: &mut Client<S>) -> Vec<Value> {
+    let response = client.request("tools/list", json!({})).await;
+    response["result"]["tools"].as_array().unwrap().clone()
+}
+
+fn schema_of(tools: &[Value], name: &str) -> Value {
+    let tool = tools.iter().find(|t| t["name"] == name).unwrap();
+    tool["outputSchema"].clone()
+}
+
+#[tokio::test]
+async fn every_tool_has_a_title_and_reaches_only_the_users_notes() {
+    let (mut client, _) = connected(Access::ReadWrite).await;
+    let tools = defined(&mut client).await;
+    assert_eq!(tools.len(), 16);
+    for tool in &tools {
+        let name = tool["name"].as_str().unwrap();
+        assert!(
+            tool["title"].as_str().is_some_and(|t| !t.is_empty()),
+            "{name}"
+        );
+        assert_eq!(tool["annotations"]["openWorldHint"], false, "{name}");
+        // The tools that can send an image declare no schema.
+        let images = ["read_note", "get_journal", "read_attachment"].contains(&name);
+        assert_eq!(tool.get("outputSchema").is_some(), !images, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn what_a_read_tool_returns_fits_its_schema() {
+    let (mut client, _) = connected(Access::ReadOnly).await;
+    let tools = defined(&mut client).await;
+    let calls = [
+        ("search_notes", json!({ "query": "river" })),
+        ("search_notes", json!({ "query": "nothing-matches-this" })),
+        ("list_notes", json!({ "limit": 2 })),
+        ("list_notes", json!({})),
+        ("list_todos", json!({})),
+        ("list_tags", json!({})),
+        ("notes_with_tag", json!({ "tag": "travel" })),
+        ("get_backlinks", json!({ "id": "n1" })),
+    ];
+    for (tool, args) in calls {
+        let result = client.call(tool, args).await;
+        assert_eq!(result["isError"], false, "{tool}: {result}");
+        fits(&schema_of(&tools, tool), &result["structuredContent"], tool).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_search_hit_in_an_email_names_its_subject_in_snake_case() {
+    let s = setup(Access::ReadOnly);
+    with_emails(&s);
+    crate::commands::email::index_email_text(&s.ctx.db.lock(), MAIL, EMAIL).unwrap();
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+    let result = client
+        .call("search_notes", json!({ "query": "Revenue" }))
+        .await;
+    let hit = &result["structuredContent"]["results"][0];
+    assert_eq!(hit["in_email"], "Quarterly report", "{result}");
+    assert!(hit.get("inEmail").is_none());
+    assert!(text(&result).contains("in an attached email"));
+}
+
+#[tokio::test]
+async fn what_a_write_tool_returns_fits_its_schema() {
+    let s = setup(Access::ReadWrite);
+    s.page
+        .answer("createNote", json!({ "id": "new-1", "revision": "r1" }));
+    s.page.answer(
+        "createNoteFromHtml",
+        json!({
+            "id": "new-1", "revision": "r1", "tooLong": false,
+            "losses": { "scripts": true, "outside": false, "imagesKeptAsText": 0, "leftOut": 0 }
+        }),
+    );
+    s.page.answer(
+        "editNote",
+        json!({ "status": "changed", "revision": "rev-2", "blocks": 3 }),
+    );
+    s.page.answer(
+        "appendNote",
+        json!({ "status": "changed", "revision": "r" }),
+    );
+    s.page
+        .answer("renameNote", json!({ "title": "Kyoto, again" }));
+    s.page.answer("toggleTodo", json!({ "status": "changed" }));
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+    let tools = defined(&mut client).await;
+
+    let calls = [
+        ("create_note", json!({ "title": "Ideas" })),
+        (
+            "create_note_from_html",
+            json!({ "title": "Report", "html": "<p>hi</p>" }),
+        ),
+        (
+            "edit_note",
+            json!({ "id": "n1", "markdown": "new\n", "revision": "rev-1" }),
+        ),
+        ("append_to_note", json!({ "id": "n1", "markdown": "x" })),
+        (
+            "append_to_journal",
+            json!({ "date": "2026-10-20", "markdown": "x" }),
+        ),
+        (
+            "rename_note",
+            json!({ "id": "n1", "title": "Kyoto, again" }),
+        ),
+        (
+            "toggle_todo",
+            json!({ "note_id": "n2", "ordinal": 1, "text": "charger", "checked": true }),
+        ),
+    ];
+    for (tool, args) in calls {
+        let result = client.call(tool, args).await;
+        assert_eq!(result["isError"], false, "{tool}: {result}");
+        fits(&schema_of(&tools, tool), &result["structuredContent"], tool).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn the_data_says_what_only_the_text_said() {
+    let s = setup(Access::ReadWrite);
+    with_emails(&s);
+    s.page.answer(
+        "editNote",
+        json!({ "status": "changed", "revision": "rev-2", "blocks": 2 }),
+    );
+    s.page
+        .answer("renameNote", json!({ "title": "Kyoto, again" }));
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+
+    let edit = client
+        .call(
+            "edit_note",
+            json!({ "id": "n1", "markdown": "new\n", "revision": "rev-1" }),
+        )
+        .await;
+    assert_eq!(edit["structuredContent"]["blocks"], 2);
+
+    let renamed = client
+        .call(
+            "rename_note",
+            json!({ "id": "n1", "title": "Kyoto, again" }),
+        )
+        .await;
+    assert_eq!(renamed["structuredContent"]["previous_title"], "Kyoto trip");
+
+    let email = client.call("read_attachment", json!({ "ref": MAIL })).await;
+    let body = email["structuredContent"]["body"].as_str().unwrap();
+    assert!(body.contains("Revenue grew."), "{body}");
+}

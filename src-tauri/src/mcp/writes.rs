@@ -159,7 +159,7 @@ fn write_tool(
     schema: Value,
     destructive: bool,
 ) -> Tool {
-    let mut annotations = ToolAnnotations::new().read_only(false);
+    let mut annotations = ToolAnnotations::new().read_only(false).open_world(false);
     annotations.destructive_hint = Some(destructive);
     annotations.idempotent_hint = Some(name == "toggle_todo" || name == "rename_note");
     let mut built = tool(name, description, schema);
@@ -412,8 +412,8 @@ async fn edit_note(ctx: &Arc<Context>, args: &Args) -> Result<Answer, String> {
     match status {
         "changed" | "unchanged" => {
             let revision = result["revision"].as_str().unwrap_or_default();
+            let blocks = result["blocks"].as_u64().unwrap_or(0);
             let text = if status == "changed" {
-                let blocks = result["blocks"].as_u64().unwrap_or(0);
                 format!(
                     "Saved, {blocks} {} changed. Revision: {revision}\n",
                     plural(blocks, "block")
@@ -423,7 +423,7 @@ async fn edit_note(ctx: &Arc<Context>, args: &Args) -> Result<Answer, String> {
             };
             Ok(Answer::new(
                 text,
-                json!({ "id": id, "status": status, "revision": revision }),
+                json!({ "id": id, "status": status, "revision": revision, "blocks": blocks }),
             ))
         }
         "conflict" => Err(format!(
@@ -476,7 +476,7 @@ async fn rename_note(ctx: &Arc<Context>, args: &Args) -> Result<Answer, String> 
     let now = renamed["title"].as_str().unwrap_or(&title).to_string();
     Ok(Answer::new(
         format!("Renamed {} to {now}.\n", row.title),
-        json!({ "id": id, "title": now }),
+        json!({ "id": id, "title": now, "previous_title": row.title }),
     ))
 }
 
@@ -516,11 +516,11 @@ async fn toggle_todo(ctx: &Arc<Context>, args: &Args) -> Result<Answer, String> 
     match toggled.status.as_str() {
         "changed" => Ok(Answer::new(
             format!("{text:?} is now {state}.\n"),
-            json!({ "status": "changed", "checked": checked }),
+            json!({ "status": "changed", "note_id": id, "ordinal": ordinal, "text": text, "checked": checked }),
         )),
         "unchanged" => Ok(Answer::new(
             format!("{text:?} was already {state}.\n"),
-            json!({ "status": "unchanged", "checked": checked }),
+            json!({ "status": "unchanged", "note_id": id, "ordinal": ordinal, "text": text, "checked": checked }),
         )),
         "moved" => {
             let todos = toggled.todos.unwrap_or_default();
