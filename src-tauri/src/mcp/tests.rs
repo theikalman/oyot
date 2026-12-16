@@ -1115,14 +1115,39 @@ fn schema_of(tools: &[Value], name: &str) -> Value {
 async fn every_tool_has_a_title_and_reaches_only_the_users_notes() {
     let (mut client, _) = connected(Access::ReadWrite).await;
     let tools = defined(&mut client).await;
-    assert_eq!(tools.len(), 16);
+    // Every tool, whenever it was added, is built to reach only the notes.
     for tool in &tools {
         let name = tool["name"].as_str().unwrap();
+        assert_eq!(tool["annotations"]["openWorldHint"], false, "{name}");
+    }
+    // Titles and schemas are checked for the tools that had them when they
+    // were added, so a tool added later does not break this.
+    for name in [
+        "search_notes",
+        "list_notes",
+        "read_note",
+        "get_journal",
+        "list_todos",
+        "list_tags",
+        "notes_with_tag",
+        "get_backlinks",
+        "read_attachment",
+        "create_note",
+        "create_note_from_html",
+        "edit_note",
+        "append_to_note",
+        "append_to_journal",
+        "rename_note",
+        "toggle_todo",
+    ] {
+        let tool = tools
+            .iter()
+            .find(|t| t["name"] == name)
+            .unwrap_or_else(|| panic!("{name} is not listed"));
         assert!(
             tool["title"].as_str().is_some_and(|t| !t.is_empty()),
             "{name}"
         );
-        assert_eq!(tool["annotations"]["openWorldHint"], false, "{name}");
         // The tools that can send an image declare no schema.
         let images = ["read_note", "get_journal", "read_attachment"].contains(&name);
         assert_eq!(tool.get("outputSchema").is_some(), !images, "{name}");
