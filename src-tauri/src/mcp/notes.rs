@@ -65,7 +65,7 @@ pub fn tools() -> Vec<Tool> {
             "read_note",
             "Read a note or journal as Markdown. Links to other notes are oyot://note/<id>, \
              images are oyot-attachment://<hash> or oyot-inline-image://<n>, tags are #name, \
-             and tasks are - [ ] and - [x] items.",
+             and tasks are - [ ] and - [x] items. Change a section with replace_in_note.",
             json!({
                 "type": "object",
                 "properties": {
@@ -87,8 +87,8 @@ pub fn tools() -> Vec<Tool> {
         tool(
             "read_notes",
             "Read several notes or journals in one call, each as read_note gives it, without \
-             images (use read_note with include_images for those). Ids with no note are listed \
-             as missing, and notes that do not fit in the answer's size are listed as left out.",
+             images (read_note has include_images). Ids with no note are listed as missing, and notes that do not fit are \
+             listed as left out.",
             json!({
                 "type": "object",
                 "properties": {
@@ -117,7 +117,7 @@ pub fn tools() -> Vec<Tool> {
         tool(
             "get_journals",
             "Read the journals from one day to another, oldest first, without images \
-             (use get_journal with include_images for those). At most 31 days.",
+             (get_journal has include_images). At most 31 days.",
             json!({
                 "type": "object",
                 "properties": {
