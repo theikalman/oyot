@@ -24,13 +24,13 @@ Status is one of: Not started, In progress, PR open, Merged, Dropped.
 | B    | Search that handles natural-language queries                  | `feat/mcp-search-any-word`      |                                                     | In progress |
 | C    | Ordering and date filters for `list_notes` and `list_todos`   | `feat/mcp-list-dates`           |                                                     | In progress |
 | D    | Journals: `get_journals` for a range, `get_journal` today     | `feat/mcp-journal-range`        |                                                     | In progress |
-| E    | `read_note` says a note's tags, links, backlinks and pin      | `feat/mcp-read-note-metadata`   |                                                     | In progress |
+| E    | `read_note` says a note's tags, links, backlinks and pin      | `feat/mcp-read-note-metadata`   | [#114](https://github.com/theikalman/oyot/pull/114) | PR open     |
 | F    | Sections: `get_outline`, read and append by heading           | `feat/mcp-sections`             |                                                     | In progress |
 | G    | Notes and journals as MCP resources                           | `feat/mcp-resources`            |                                                     | In progress |
 | H    | Server instructions with today's date, and MCP prompts        | `feat/mcp-instructions-prompts` |                                                     | In progress |
 | I    | Tool metadata: output schemas, titles, hints, text/data agree | `feat/mcp-tool-metadata`        |                                                     | In progress |
 | J    | A shorter revision                                            | `feat/mcp-short-revision`       | [#112](https://github.com/theikalman/oyot/pull/112) | PR open     |
-| K    | Setup snippets for Cursor, VS Code and Codex                  | `feat/mcp-more-clients`         |                                                     | In progress |
+| K    | Setup snippets for Cursor, VS Code and Codex                  | `feat/mcp-more-clients`         | [#113](https://github.com/theikalman/oyot/pull/113) | PR open     |
 | L    | `read_notes`: several notes in one call                       | `feat/mcp-read-notes`           |                                                     | In progress |
 
 ### Phase 2: after Phase 1 has merged
