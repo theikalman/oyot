@@ -1197,6 +1197,40 @@ async fn a_range_of_journals_has_limits() {
 }
 
 #[tokio::test]
+async fn a_day_range_given_backwards_is_refused_by_the_list_tools() {
+    let (mut client, _) = connected(Access::ReadOnly).await;
+    let todos = client
+        .call(
+            "list_todos",
+            json!({ "from": "2026-12-18", "to": "2026-12-15" }),
+        )
+        .await;
+    assert_eq!(todos["isError"], true);
+    assert_eq!(
+        text(&todos),
+        "from (2026-12-18) is after to (2026-12-15). Give the earlier day as from."
+    );
+    let notes = client
+        .call(
+            "list_notes",
+            json!({ "updated_after": "2026-12-18", "updated_before": "2026-12-15" }),
+        )
+        .await;
+    assert_eq!(notes["isError"], true);
+    assert!(text(&notes).contains(
+        "updated_after (2026-12-18) is after updated_before (2026-12-15). \
+         Give the earlier day as updated_after."
+    ));
+    let same_day = client
+        .call(
+            "list_notes",
+            json!({ "updated_after": "2026-12-15", "updated_before": "2026-12-15" }),
+        )
+        .await;
+    assert_eq!(same_day["isError"], false);
+}
+
+#[tokio::test]
 async fn journals_share_one_budget_and_the_rest_are_left_out() {
     let s = setup(Access::ReadOnly);
     add_journal(&s, "2026-10-21");
@@ -1534,6 +1568,10 @@ async fn a_journal_is_made_for_a_day_that_has_none_before_it_is_added_to() {
         )
         .await;
     assert_eq!(missing["isError"], false, "{missing}");
+    assert_eq!(existing["structuredContent"]["created"], false);
+    assert_eq!(missing["structuredContent"]["created"], true);
+    assert!(text(&missing).starts_with("Made the journal for 2026-10-21 and added to it."));
+    assert!(!text(&existing).contains("Made the journal"));
 
     let asked = s.page.asked.lock();
     assert_eq!(
@@ -2021,6 +2059,8 @@ async fn what_a_write_tool_returns_fits_its_schema() {
     );
     s.page
         .answer("renameNote", json!({ "title": "Kyoto, again" }));
+    s.page
+        .answer("createJournal", json!({ "id": "25 Oct 2026" }));
     s.page.answer("toggleTodo", json!({ "status": "changed" }));
     let (mut client, _) = connected_to(s.ctx.clone()).await;
     let tools = defined(&mut client).await;
@@ -2039,6 +2079,10 @@ async fn what_a_write_tool_returns_fits_its_schema() {
         (
             "append_to_journal",
             json!({ "date": "2026-10-20", "markdown": "x" }),
+        ),
+        (
+            "append_to_journal",
+            json!({ "date": "2026-10-25", "markdown": "x" }),
         ),
         (
             "rename_note",

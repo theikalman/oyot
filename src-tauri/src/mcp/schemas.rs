@@ -132,8 +132,17 @@ pub fn output(name: &str) -> Option<Value> {
             }),
             &["id", "status", "revision", "blocks"],
         ),
-        "append_to_note" | "append_to_journal" => object(
+        "append_to_note" => object(
             json!({ "id": string(), "status": changed(), "revision": string() }),
+            &["id", "status", "revision"],
+        ),
+        "append_to_journal" => object(
+            json!({
+                "id": string(),
+                "status": changed(),
+                "revision": string(),
+                "created": boolean(),
+            }),
             &["id", "status", "revision"],
         ),
         "rename_note" => object(
