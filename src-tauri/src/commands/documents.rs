@@ -893,6 +893,9 @@ pub struct SearchHit {
     /// none. `snippet` is then from the email.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub in_email: Option<String>,
+    /// For the MCP server. The page's search does not show it.
+    #[serde(skip)]
+    pub updated_at: i64,
 }
 
 /// How many hits a search returns when the caller does not say.
@@ -920,15 +923,63 @@ pub fn run_search(
     doc_type: Option<&str>,
     limit: usize,
 ) -> Result<Vec<SearchHit>, String> {
-    if let Some(kind) = doc_type {
-        if kind != "note" && kind != "journal" {
-            return Err(format!("{kind:?} is not a kind of document"));
-        }
-    }
+    check_kind(doc_type)?;
     let Some(match_query) = indexer::to_fts_query(query) else {
         return Ok(Vec::new());
     };
+    search_index(db, &match_query, doc_type, None, limit)
+}
 
+fn check_kind(doc_type: Option<&str>) -> Result<(), String> {
+    match doc_type {
+        Some(kind) if kind != "note" && kind != "journal" => {
+            Err(format!("{kind:?} is not a kind of document"))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Which words of a query the hits of `run_agent_search` have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Matched {
+    All,
+    Any,
+}
+
+/// The search for an MCP client: words in double quotes are a phrase, and a
+/// query of two or more terms that no document answers in full is searched
+/// again for any of them. An assistant sends a sentence, and one word the
+/// note lacks should not hide it. `tag` is a normalized tag name that a hit,
+/// or the note holding a hit's email, must carry.
+pub fn run_agent_search(
+    db: &Connection,
+    query: &str,
+    doc_type: Option<&str>,
+    tag: Option<&str>,
+    limit: usize,
+) -> Result<(Vec<SearchHit>, Matched), String> {
+    check_kind(doc_type)?;
+    let Some(all) = indexer::to_agent_fts_query(query, false) else {
+        return Ok((Vec::new(), Matched::All));
+    };
+    let hits = search_index(db, &all.match_query, doc_type, tag, limit)?;
+    if !hits.is_empty() || all.terms < 2 {
+        return Ok((hits, Matched::All));
+    }
+    let Some(any) = indexer::to_agent_fts_query(query, true) else {
+        return Ok((hits, Matched::All));
+    };
+    let hits = search_index(db, &any.match_query, doc_type, tag, limit)?;
+    Ok((hits, Matched::Any))
+}
+
+fn search_index(
+    db: &Connection,
+    match_query: &str,
+    doc_type: Option<&str>,
+    tag: Option<&str>,
+    limit: usize,
+) -> Result<Vec<SearchHit>, String> {
     // The match markers are ASCII start-of-text and end-of-text. A note cannot
     // contain them by any ordinary means, so they cannot be confused with the
     // text itself, and the frontend splits on them to render the highlight as
@@ -952,19 +1003,23 @@ pub fn run_search(
                          THEN highlight(document_search, 1, char(2), char(3))
                          ELSE d.title
                     END AS marked_title,
-                    snippet(document_search, 2, char(2), char(3), '…', 16) AS snippet
+                    snippet(document_search, 2, char(2), char(3), '…', 16) AS snippet,
+                    d.updated_at
                FROM document_search
                JOIN documents d ON d.id = document_search.document_id
               WHERE document_search MATCH ?1
                 AND d.is_deleted = 0
                 AND (?2 IS NULL OR d.type = ?2)
+                AND (?4 IS NULL OR EXISTS (
+                        SELECT 1 FROM document_tags t
+                         WHERE t.document_id = d.id AND t.name = ?4))
               ORDER BY bm25(document_search, 0.0, 10.0, 1.0)
               LIMIT ?3",
         )
         .map_err(|e| e.to_string())?;
 
     let results: Vec<SearchHit> = stmt
-        .query_map(params![&match_query, doc_type, limit as i64], |row| {
+        .query_map(params![match_query, doc_type, limit as i64, tag], |row| {
             let title: String = row.get(2)?;
             Ok(SearchHit {
                 id: row.get(0)?,
@@ -975,6 +1030,7 @@ pub fn run_search(
                 title,
                 snippet: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
                 in_email: None,
+                updated_at: row.get(5)?,
             })
         })
         .map_err(|e| e.to_string())?
@@ -983,7 +1039,7 @@ pub fn run_search(
 
     let mut results = results;
     if results.len() < limit {
-        let more = email_hits(db, &match_query, doc_type, limit)?;
+        let more = email_hits(db, match_query, doc_type, tag, limit)?;
         for hit in more {
             if results.len() >= limit {
                 break;
@@ -1007,25 +1063,30 @@ fn email_hits(
     db: &Connection,
     match_query: &str,
     doc_type: Option<&str>,
+    tag: Option<&str>,
     limit: usize,
 ) -> Result<Vec<SearchHit>, String> {
     let mut stmt = db
         .prepare(
             "SELECT d.id, d.type, d.title, email_search.subject,
-                    snippet(email_search, 2, char(2), char(3), '…', 16) AS snippet
+                    snippet(email_search, 2, char(2), char(3), '…', 16) AS snippet,
+                    d.updated_at
                FROM email_search
                JOIN document_attachments r ON r.hash = email_search.hash
                JOIN documents d ON d.id = r.document_id
               WHERE email_search MATCH ?1
                 AND d.is_deleted = 0
                 AND (?2 IS NULL OR d.type = ?2)
+                AND (?4 IS NULL OR EXISTS (
+                        SELECT 1 FROM document_tags t
+                         WHERE t.document_id = d.id AND t.name = ?4))
               ORDER BY bm25(email_search)
               LIMIT ?3",
         )
         .map_err(|e| e.to_string())?;
     let mut hits: Vec<SearchHit> = Vec::new();
     let rows = stmt
-        .query_map(params![match_query, doc_type, limit as i64], |row| {
+        .query_map(params![match_query, doc_type, limit as i64, tag], |row| {
             let title: String = row.get(2)?;
             Ok(SearchHit {
                 id: row.get(0)?,
@@ -1034,6 +1095,7 @@ fn email_hits(
                 title,
                 snippet: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
                 in_email: Some(row.get::<_, Option<String>>(3)?.unwrap_or_default()),
+                updated_at: row.get(5)?,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -2444,6 +2506,21 @@ mod tests {
 
         let journals = run_search(&db, "pineapple", Some("journal"), DEFAULT_SEARCH_LIMIT).unwrap();
         assert_eq!(hit_ids(&journals), vec!["j1"]);
+    }
+
+    // The page's search keeps requiring every word and stripping quotes: only
+    // the MCP server's falls back to any word and reads a phrase.
+    #[test]
+    fn the_pages_search_still_wants_every_word() {
+        let db = db();
+        index_text(&db, "d1", "One", "a pineapple for lunch");
+        assert!(search(&db, "pineapple dinner").unwrap().is_empty());
+        assert_eq!(search(&db, "\"pineapple lunch\"").unwrap().len(), 1);
+
+        let (hits, matched) = run_agent_search(&db, "pineapple dinner", None, None, 10).unwrap();
+        assert_eq!((hit_ids(&hits), matched), (vec!["d1"], Matched::Any));
+        let (hits, _) = run_agent_search(&db, "\"pineapple lunch\"", None, None, 10).unwrap();
+        assert!(hits.is_empty());
     }
 
     // Narrowed in SQL, not afterwards: a search capped at one hit whose best

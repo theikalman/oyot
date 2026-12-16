@@ -287,6 +287,48 @@ pub fn to_fts_query(raw: &str) -> Option<String> {
     }
 }
 
+/// What the assistant's query asks for: the words, and how many there were.
+pub struct AgentQuery {
+    /// FTS5 MATCH text.
+    pub match_query: String,
+    /// Words and quoted phrases, each counted once.
+    pub terms: usize,
+}
+
+/// A query from an assistant, escaped for FTS5 like `to_fts_query`, with two
+/// differences. Words in double quotes are a phrase, matched together and in
+/// order, where `to_fts_query` strips the quotes. And `any` joins the terms
+/// with OR instead of AND, for when no note has every word.
+///
+/// A quote left open makes a phrase of the rest of the query, and a term with
+/// no letter or digit is left out, so nothing typed is a syntax error.
+pub fn to_agent_fts_query(raw: &str, any: bool) -> Option<AgentQuery> {
+    let mut terms: Vec<String> = Vec::new();
+    for (i, part) in raw.split('"').enumerate() {
+        let words = part
+            .split_whitespace()
+            .map(|w| w.replace('*', " "))
+            .map(|w| w.trim().to_string())
+            .filter(|w| w.chars().any(char::is_alphanumeric));
+        if i % 2 == 1 {
+            // Inside quotes: one phrase.
+            let phrase: Vec<String> = words.collect();
+            if !phrase.is_empty() {
+                terms.push(format!("\"{}\"", phrase.join(" ")));
+            }
+        } else {
+            terms.extend(words.map(|w| format!("\"{w}\"*")));
+        }
+    }
+    if terms.is_empty() {
+        return None;
+    }
+    Some(AgentQuery {
+        terms: terms.len(),
+        match_query: terms.join(if any { " OR " } else { " AND " }),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -805,6 +847,70 @@ mod tests {
             )
             .unwrap();
         assert_eq!(hits, 1, "the body survives a title-only update");
+    }
+
+    #[test]
+    fn an_assistants_query_keeps_phrases_and_can_match_any_word() {
+        let q = |raw, any| to_agent_fts_query(raw, any).map(|q| (q.match_query, q.terms));
+        assert_eq!(
+            q("two words", false),
+            Some(("\"two\"* AND \"words\"*".to_string(), 2))
+        );
+        assert_eq!(
+            q("two words", true),
+            Some(("\"two\"* OR \"words\"*".to_string(), 2))
+        );
+        assert_eq!(
+            q("trip \"two nights\" river", false),
+            Some(("\"trip\"* AND \"two nights\" AND \"river\"*".to_string(), 3))
+        );
+    }
+
+    #[test]
+    fn an_assistants_query_never_breaks_the_syntax() {
+        let q = |raw| to_agent_fts_query(raw, false).map(|q| q.match_query);
+        // An open quote makes a phrase of what follows.
+        assert_eq!(
+            q("trip \"two nights"),
+            Some("\"trip\"* AND \"two nights\"".to_string())
+        );
+        assert_eq!(q("\"\" - ..."), None);
+        assert_eq!(q("   "), None);
+        assert_eq!(q(""), None);
+        assert_eq!(
+            q("Q3 - budget*"),
+            Some("\"Q3\"* AND \"budget\"*".to_string())
+        );
+        // Operators stay words.
+        assert_eq!(
+            q("a OR b"),
+            Some("\"a\"* AND \"OR\"* AND \"b\"*".to_string())
+        );
+        // Whatever is typed, FTS5 accepts it.
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::configure_connection(&db).unwrap();
+        crate::setup_database_tables(&db).unwrap();
+        for raw in [
+            "\"",
+            "a\"b",
+            "\"a b",
+            "(a",
+            "a)\" *",
+            "NEAR(a b)",
+            "-a",
+            "\"-\" x",
+        ] {
+            for any in [false, true] {
+                if let Some(q) = to_agent_fts_query(raw, any) {
+                    db.query_row(
+                        "SELECT COUNT(*) FROM document_search WHERE document_search MATCH ?",
+                        [&q.match_query],
+                        |r| r.get::<_, i64>(0),
+                    )
+                    .unwrap_or_else(|e| panic!("{raw:?}: {e}"));
+                }
+            }
+        }
     }
 
     // FTS5 MATCH has its own syntax; raw user input is not valid query text.
