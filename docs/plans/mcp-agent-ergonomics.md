@@ -43,7 +43,7 @@ done by hand.
 | ---- | --------------------------------------------------------------------------- | ----------------------------- | --------------------------------------------------- | ----------- |
 | P1   | Output schemas and titles for the tools Phase 1 added                       | `feat/mcp-new-tool-schemas`   |                                                     | In progress |
 | P2   | Cross-references: descriptions, instructions and prompts name the new tools | `feat/mcp-point-to-new-tools` |                                                     | In progress |
-| P3   | Date bounds on `search_notes`, using the day parser from task C             | `feat/mcp-search-dates`       |                                                     | In progress |
+| P3   | Date bounds on `search_notes`, using the day parser from task C             | `feat/mcp-search-dates`       | [#125](https://github.com/theikalman/oyot/pull/125) | PR open     |
 | P4   | ADR 0048 and the README, recording what was built                           | `docs/adr-0048-mcp-agents`    | [#124](https://github.com/theikalman/oyot/pull/124) | PR open     |
 | P5   | Try the whole set by hand in Claude Desktop and Claude Code                 | (by hand)                     |                                                     | Not started |
 | P6   | One `read_note` path for a whole note and a section                         | `refactor/mcp-one-read-path`  |                                                     | In progress |
