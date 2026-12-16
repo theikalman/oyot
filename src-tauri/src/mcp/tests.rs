@@ -482,6 +482,60 @@ async fn a_note_is_read_as_markdown_with_its_revision_and_images() {
 }
 
 #[tokio::test]
+async fn a_note_says_its_tags_pin_links_and_backlinks() {
+    let s = setup(Access::ReadOnly);
+    {
+        let db = s.ctx.db.lock();
+        db.execute_batch(
+            "INSERT INTO documents (id, type, title, created_at, updated_at, is_deleted)
+                 VALUES ('gone', 'note', 'Old plan', 1, 1, 1);
+             UPDATE documents SET pinned = 1 WHERE id = 'n2';
+             INSERT INTO document_tags (document_id, name) VALUES ('n2', 'asia');
+             INSERT INTO document_links (source_id, target_id) VALUES ('n2', 'gone'), ('gone', 'n2');",
+        )
+        .unwrap();
+    }
+    s.page.answer("readNote", rendered("x\n"));
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+
+    let result = client.call("read_note", json!({ "id": "n2" })).await;
+    let shown = text(&result);
+    assert!(shown.contains("Tags: asia, travel\nPinned\nLinks to: Kyoto trip (n1)\n"));
+    assert!(!shown.contains("Linked from"), "{shown}");
+    let data = &result["structuredContent"];
+    assert_eq!(data["tags"], json!(["asia", "travel"]));
+    assert_eq!(data["pinned"], true);
+    assert_eq!(
+        data["links"],
+        json!([{ "id": "n1", "title": "Kyoto trip" }])
+    );
+    assert_eq!(data["backlinks"], 0);
+
+    let result = client.call("read_note", json!({ "id": "n1" })).await;
+    assert!(text(&result).contains("Linked from 1 (see get_backlinks)\n"));
+    assert_eq!(result["structuredContent"]["backlinks"], 1);
+}
+
+#[tokio::test]
+async fn a_note_with_no_connections_leaves_them_out_of_the_text() {
+    let s = setup(Access::ReadOnly);
+    s.page.answer("readNote", rendered("x\n"));
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+    let result = client
+        .call("read_note", json!({ "id": "20 Oct 2026" }))
+        .await;
+    let shown = text(&result);
+    for word in ["Tags:", "Pinned", "Links to:", "Linked from"] {
+        assert!(!shown.contains(word), "{shown}");
+    }
+    let data = &result["structuredContent"];
+    assert_eq!(data["tags"], json!([]));
+    assert_eq!(data["pinned"], false);
+    assert_eq!(data["links"], json!([]));
+    assert_eq!(data["backlinks"], 0);
+}
+
+#[tokio::test]
 async fn a_note_that_does_not_exist_is_not_asked_of_the_page() {
     let s = setup(Access::ReadOnly);
     let (mut client, _) = connected_to(s.ctx.clone()).await;
