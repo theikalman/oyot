@@ -1,22 +1,42 @@
 //! The MCP server one client talks to.
 
+use super::prompts;
 use super::resources;
 use super::tools::{self, Context};
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, Implementation, ListResourceTemplatesResult,
-    ListResourcesResult, ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams,
-    ReadResourceResponse, ServerCapabilities, ServerConfig,
+    CallToolRequestParams, CallToolResponse, GetPromptRequestParams, GetPromptResponse,
+    Implementation, ListPromptsResult, ListResourceTemplatesResult, ListResourcesResult,
+    ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse,
+    ServerCapabilities, ServerConfig,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use std::sync::Arc;
 
-/// What a client is told about using Oyot, once, when it connects.
-const INSTRUCTIONS: &str = "Oyot is the user's note-taking app. Notes and \
-journals (one per day) live on their devices and sync between them. Search \
-before listing. A note's id is what other tools take. Todos are numbered by \
-their ordinal within their note. If no tools are listed, the user has not \
-turned on access for AI assistants in Oyot's settings.";
+/// What a client is told about using Oyot, once, when it connects. It is
+/// built then because it carries the date, and it is worded to be true at
+/// every access level, since it is sent whatever the setting is.
+fn instructions() -> String {
+    let now = chrono::Local::now();
+    format!(
+        "Oyot is the user's note-taking app. Notes and journals live on their \
+devices and sync between them. This session began on {day} ({weekday}), \
+UTC{offset}: take that as today, as of then. Search before listing. A note's \
+id is what other tools take. Journals are one per day, titled YYYY-MM-DD, \
+with ids like {id}: read_note takes that id, and get_journal takes the date. \
+Read a note before editing it: edit_note needs the revision read_note gave. \
+With write access, use toggle_todo to tick a task (todos are numbered by \
+their ordinal within their note), and append_to_note or append_to_journal to \
+add. Tags are written #name, and links to notes are oyot://note/<id>. Notes \
+can't be deleted through these tools: tell the user which to delete. If no \
+tools are listed, the user has not turned on access for AI assistants in \
+Oyot's settings.",
+        day = now.format("%Y-%m-%d"),
+        weekday = now.format("%A"),
+        offset = now.format("%:z"),
+        id = now.format("%-d %b %Y"),
+    )
+}
 
 pub struct OyotServer {
     ctx: Arc<Context>,
@@ -32,14 +52,33 @@ impl ServerHandler for OyotServer {
     fn get_info(&self) -> ServerConfig {
         let mut implementation = Implementation::new("oyot", env!("CARGO_PKG_VERSION"));
         implementation.title = Some("Oyot".into());
-        ServerConfig::new(
-            ServerCapabilities::builder()
-                .enable_tools()
-                .enable_resources()
-                .build(),
-        )
-        .with_server_info(implementation)
-        .with_instructions(INSTRUCTIONS)
+        let capabilities = ServerCapabilities::builder()
+            .enable_tools()
+            .enable_resources()
+            .enable_prompts()
+            .build();
+        ServerConfig::new(capabilities)
+            .with_server_info(implementation)
+            .with_instructions(instructions())
+    }
+
+    async fn list_prompts(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListPromptsResult, ErrorData> {
+        Ok(ListPromptsResult {
+            prompts: prompts::list(self.ctx.access.get()),
+            ..Default::default()
+        })
+    }
+
+    async fn get_prompt(
+        &self,
+        request: GetPromptRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetPromptResponse, ErrorData> {
+        prompts::get(self.ctx.access.get(), request, prompts::today()).map(Into::into)
     }
 
     async fn list_tools(

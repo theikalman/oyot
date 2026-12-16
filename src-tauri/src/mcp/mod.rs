@@ -17,6 +17,7 @@ mod imagesize;
 mod listener;
 mod notes;
 pub mod page;
+mod prompts;
 mod resources;
 mod schemas;
 mod server;
