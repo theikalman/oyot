@@ -47,7 +47,7 @@ done by hand.
 | P4   | ADR 0048 and the README, recording what was built                           | `docs/adr-0048-mcp-agents`    | [#124](https://github.com/theikalman/oyot/pull/124) | PR open     |
 | P5   | Try the whole set by hand in Claude Desktop and Claude Code                 | (by hand)                     |                                                     | Not started |
 | P6   | One `read_note` path for a whole note and a section                         | `refactor/mcp-one-read-path`  |                                                     | In progress |
-| P7   | Small gaps found while building Phase 1                                     | `fix/mcp-small-gaps`          |                                                     | In progress |
+| P7   | Small gaps found while building Phase 1                                     | `fix/mcp-small-gaps`          | [#127](https://github.com/theikalman/oyot/pull/127) | PR open     |
 
 ### Suggested merge order
 
