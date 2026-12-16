@@ -273,24 +273,61 @@ pub(super) async fn read_note(
     id: String,
     include_images: bool,
 ) -> Result<Answer, String> {
-    let (row, linked) = {
-        let id = id.clone();
-        ctx.sql(move |db| match note_row(db, &id)? {
-            Some(row) => Ok((Some(row), Some(connections(db, &id)?))),
-            None => Ok((None, None)),
-        })
-        .await?
-    };
-    let (Some(row), Some(linked)) = (row, linked) else {
-        return Err(format!("There is no note with id {id:?}."));
-    };
-
+    let (row, linked) = note_and_connections(ctx, &id).await?;
     let rendered: Rendered =
         serde_json::from_value(ctx.page.ask("readNote", json!({ "docId": id })).await?)
             .map_err(|e| format!("Oyot's window answered with something else: {e}"))?;
+    let part = Part {
+        markdown: &rendered.markdown,
+        revision: &rendered.revision,
+        images: &rendered.images,
+        section: None,
+    };
+    render(ctx, &id, &row, &linked, part, include_images).await
+}
 
-    let hashes: Vec<String> = rendered
-        .images
+async fn note_and_connections(
+    ctx: &Arc<Context>,
+    id: &str,
+) -> Result<(NoteRow, Connections), String> {
+    let found = {
+        let id = id.to_string();
+        ctx.sql(move |db| match note_row(db, &id)? {
+            Some(row) => Ok(Some((row, connections(db, &id)?))),
+            None => Ok(None),
+        })
+        .await?
+    };
+    found.ok_or_else(|| format!("There is no note with id {id:?}."))
+}
+
+/// What a read answers with: a whole note's Markdown, or one section's, and
+/// the images in it.
+struct Part<'a> {
+    markdown: &'a str,
+    revision: &'a str,
+    images: &'a [RenderedImage],
+    section: Option<&'a SectionHeading>,
+}
+
+/// The header, the image list, the Markdown cut short if it is long, and the
+/// images themselves when asked for. A section read goes through here too, so
+/// the two answer alike.
+async fn render(
+    ctx: &Arc<Context>,
+    id: &str,
+    row: &NoteRow,
+    linked: &Connections,
+    part: Part<'_>,
+    include_images: bool,
+) -> Result<Answer, String> {
+    let Part {
+        markdown: full,
+        revision,
+        images: found_images,
+        section,
+    } = part;
+    let hashes: Vec<String> = found_images
         .iter()
         .filter(|i| i.kind == "attachment")
         .map(|i| i.reference.clone())
@@ -304,8 +341,16 @@ pub(super) async fn read_note(
         row.kind,
         day(row.created_at),
         day(row.updated_at),
-        rendered.revision
+        revision
     );
+    if let Some(heading) = section {
+        text.push_str(&format!(
+            "Section: {} {} (occurrence {}), not the whole note. The revision is the whole note's.\n",
+            "#".repeat(heading.level as usize),
+            heading.text,
+            heading.occurrence
+        ));
+    }
     if !linked.tags.is_empty() {
         text.push_str(&format!("Tags: {}\n", linked.tags.join(", ")));
     }
@@ -327,10 +372,10 @@ pub(super) async fn read_note(
         ));
     }
     let mut images = Vec::new();
-    if !rendered.images.is_empty() {
+    if !found_images.is_empty() {
         text.push_str("Images (see read_attachment):\n");
     }
-    for image in &rendered.images {
+    for image in found_images {
         let (address, detail, available) = if image.kind == "inline" {
             (
                 format!("{INLINE_SCHEME}{}", image.reference),
@@ -365,33 +410,32 @@ pub(super) async fn read_note(
         }));
     }
 
-    let truncated = rendered.markdown.len() > MAX_MARKDOWN;
+    let truncated = full.len() > MAX_MARKDOWN;
+    let what = if section.is_some() { "section" } else { "note" };
     let markdown = if truncated {
         let mut cut = MAX_MARKDOWN;
-        while !rendered.markdown.is_char_boundary(cut) {
+        while !full.is_char_boundary(cut) {
             cut -= 1;
         }
         format!(
-            "{}\n\n[Cut short: the note is {} KB, and only the first {} KB is shown.]\n",
-            &rendered.markdown[..cut],
-            rendered.markdown.len() / 1000,
+            "{}\n\n[Cut short: the {what} is {} KB, and only the first {} KB is shown.]\n",
+            &full[..cut],
+            full.len() / 1000,
             MAX_MARKDOWN / 1000
         )
     } else {
-        rendered.markdown.clone()
+        full.to_string()
     };
     text.push_str("\n---\n\n");
     text.push_str(&markdown);
 
-    let mut answer = Answer::new(
-        text,
-        json!({
+    let mut data = json!({
             "id": id,
             "title": row.title,
             "type": row.kind,
             "created_at": iso(row.created_at),
             "updated_at": iso(row.updated_at),
-            "revision": rendered.revision,
+            "revision": revision,
             "tags": linked.tags,
             "pinned": linked.pinned,
             "links": linked.links.iter().map(|(i, t)| json!({ "id": i, "title": t })).collect::<Vec<_>>(),
@@ -399,20 +443,27 @@ pub(super) async fn read_note(
             "markdown": markdown,
             "truncated": truncated,
             "images": images,
-        }),
-    );
+    });
+    if let Some(heading) = section {
+        data["section"] = json!({
+            "level": heading.level,
+            "text": heading.text,
+            "occurrence": heading.occurrence,
+        });
+    }
+    let mut answer = Answer::new(text, data);
 
     if include_images {
         let mut budget = RESULT_IMAGE_BUDGET;
         let mut skipped = Vec::new();
-        for (n, image) in rendered.images.iter().enumerate() {
+        for (n, image) in found_images.iter().enumerate() {
             if answer.images.len() >= MAX_IMAGES_PER_NOTE || budget < MIN_IMAGE_BUDGET {
                 skipped.push(format!("image {} (no room left in this answer)", n + 1));
                 continue;
             }
             let target = if image.kind == "inline" {
                 Target::Inline {
-                    note_id: id.clone(),
+                    note_id: id.to_string(),
                     id: image.reference.clone(),
                 }
             } else {
@@ -894,12 +945,7 @@ async fn read_section(
     occurrence: Option<u64>,
     include_images: bool,
 ) -> Result<Answer, String> {
-    let row = {
-        let id = id.clone();
-        ctx.sql(move |db| note_row(db, &id)).await?
-    }
-    .ok_or_else(|| format!("There is no note with id {id:?}."))?;
-
+    let (row, linked) = note_and_connections(ctx, &id).await?;
     let found = ctx
         .page
         .ask(
@@ -912,137 +958,13 @@ async fn read_section(
     }
     let section: RenderedSection = serde_json::from_value(found)
         .map_err(|e| format!("Oyot's window answered with something else: {e}"))?;
-
-    let hashes: Vec<String> = section
-        .images
-        .iter()
-        .filter(|i| i.kind == "attachment")
-        .map(|i| i.reference.clone())
-        .collect();
-    let stored = ctx.sql(move |db| stored_attachments(db, &hashes)).await?;
-
-    let words = &section.heading.text;
-    let mut text = format!(
-        "Title: {}\nId: {} ({})\nCreated {}, updated {}\nRevision: {}\n\
-         Section: {} {words} (occurrence {}), not the whole note. The revision is the whole note's.\n",
-        row.title,
-        id,
-        row.kind,
-        day(row.created_at),
-        day(row.updated_at),
-        section.revision,
-        "#".repeat(section.heading.level as usize),
-        section.heading.occurrence
-    );
-    let mut images = Vec::new();
-    if !section.images.is_empty() {
-        text.push_str("Images (see read_attachment):\n");
-    }
-    for image in &section.images {
-        let (address, detail, available) = if image.kind == "inline" {
-            (
-                format!("{INLINE_SCHEME}{}", image.reference),
-                "inline; give read_attachment this note's id".to_string(),
-                true,
-            )
-        } else {
-            let found = stored.get(&image.reference);
-            let detail = match found {
-                Some((mime, true)) => mime.clone(),
-                Some((mime, false)) => format!("{mime}, not on this device yet"),
-                None => "not on this device yet".to_string(),
-            };
-            (
-                format!("{ATTACHMENT_SCHEME}{}", image.reference),
-                detail,
-                matches!(found, Some((_, true))),
-            )
-        };
-        let alt = image
-            .alt
-            .as_deref()
-            .map(|a| format!(" \"{a}\""))
-            .unwrap_or_default();
-        text.push_str(&format!("- {address}{alt} ({detail})\n"));
-        images.push(json!({
-            "ref": address,
-            "kind": image.kind,
-            "alt": image.alt,
-            "mime": found_mime(&stored, image),
-            "available": available,
-        }));
-    }
-
-    let truncated = section.markdown.len() > MAX_MARKDOWN;
-    let markdown = if truncated {
-        let mut cut = MAX_MARKDOWN;
-        while !section.markdown.is_char_boundary(cut) {
-            cut -= 1;
-        }
-        format!(
-            "{}\n\n[Cut short: the section is {} KB, and only the first {} KB is shown.]\n",
-            &section.markdown[..cut],
-            section.markdown.len() / 1000,
-            MAX_MARKDOWN / 1000
-        )
-    } else {
-        section.markdown.clone()
+    let part = Part {
+        markdown: &section.markdown,
+        revision: &section.revision,
+        images: &section.images,
+        section: Some(&section.heading),
     };
-    text.push_str("\n---\n\n");
-    text.push_str(&markdown);
-
-    let mut answer = Answer::new(
-        text,
-        json!({
-            "id": id,
-            "title": row.title,
-            "type": row.kind,
-            "created_at": iso(row.created_at),
-            "updated_at": iso(row.updated_at),
-            "revision": section.revision,
-            "section": {
-                "level": section.heading.level,
-                "text": section.heading.text,
-                "occurrence": section.heading.occurrence,
-            },
-            "markdown": markdown,
-            "truncated": truncated,
-            "images": images,
-        }),
-    );
-
-    if include_images {
-        let mut budget = RESULT_IMAGE_BUDGET;
-        let mut skipped = Vec::new();
-        for (n, image) in section.images.iter().enumerate() {
-            if answer.images.len() >= MAX_IMAGES_PER_NOTE || budget < MIN_IMAGE_BUDGET {
-                skipped.push(format!("image {} (no room left in this answer)", n + 1));
-                continue;
-            }
-            let target = if image.kind == "inline" {
-                Target::Inline {
-                    note_id: id.clone(),
-                    id: image.reference.clone(),
-                }
-            } else {
-                Target::Attachment(image.reference.clone())
-            };
-            match fetch_image(ctx, &target, budget).await {
-                Ok(fitted) => {
-                    budget = budget.saturating_sub(fitted.bytes.len());
-                    answer.images.push(fitted.block(&target.address(), n + 1));
-                }
-                Err(reason) => skipped.push(format!("image {}: {reason}", n + 1)),
-            }
-        }
-        if !skipped.is_empty() {
-            answer.text.push_str(&format!(
-                "\n[Images not included: {}]\n",
-                skipped.join("; ")
-            ));
-        }
-    }
-    Ok(answer)
+    render(ctx, &id, &row, &linked, part, include_images).await
 }
 
 /// The `occurrence` argument, counted from 1, when one was given.

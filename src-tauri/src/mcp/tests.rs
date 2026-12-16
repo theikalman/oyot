@@ -2593,3 +2593,48 @@ async fn an_unknown_prompt_or_one_the_access_level_does_not_offer_is_refused() {
     let reply = client.prompt("find_notes", json!({ "topic": "x" })).await;
     assert!(reply["error"].is_object());
 }
+
+#[tokio::test]
+async fn a_section_says_its_notes_tags_pin_links_and_backlinks() {
+    let s = setup(Access::ReadOnly);
+    {
+        let db = s.ctx.db.lock();
+        db.execute_batch(
+            "UPDATE documents SET pinned = 1 WHERE id = 'n2';
+             INSERT INTO document_tags (document_id, name) VALUES ('n2', 'asia');",
+        )
+        .unwrap();
+    }
+    let found = json!({
+        "status": "found",
+        "markdown": "## Ideas\n\nramen\n",
+        "revision": "rev-9",
+        "images": [],
+        "heading": { "level": 2, "text": "Ideas", "occurrence": 1 }
+    });
+    s.page.answer("readSection", found.clone());
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+
+    let result = client
+        .call("read_note", json!({ "id": "n2", "heading": "Ideas" }))
+        .await;
+    assert_eq!(result["isError"], false, "{result}");
+    let shown = text(&result);
+    assert!(shown.contains("Tags: asia, travel\nPinned\nLinks to: Kyoto trip (n1)\n"));
+    let data = &result["structuredContent"];
+    assert_eq!(data["tags"], json!(["asia", "travel"]));
+    assert_eq!(data["pinned"], true);
+    assert_eq!(
+        data["links"],
+        json!([{ "id": "n1", "title": "Kyoto trip" }])
+    );
+    assert_eq!(data["backlinks"], 0);
+    assert_eq!(data["section"]["text"], "Ideas");
+
+    s.page.answer("readSection", found);
+    let result = client
+        .call("read_note", json!({ "id": "n1", "heading": "Ideas" }))
+        .await;
+    assert!(text(&result).contains("Linked from 1 (see get_backlinks)\n"));
+    assert_eq!(result["structuredContent"]["backlinks"], 1);
+}
