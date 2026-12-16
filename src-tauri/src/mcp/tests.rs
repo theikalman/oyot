@@ -2667,9 +2667,9 @@ async fn the_tool_list_stays_within_its_size_budget() {
     // Every description is sent with every session, and Claude Desktop on
     // Windows is reported to drop large tools/list answers. A new tool or a
     // longer description has to fit, or trim something that repeats itself.
-    // About 10 percent above what each was when this was written: 9,653 and
-    // 16,836 bytes.
-    for (access, budget) in [(Access::ReadOnly, 10_600), (Access::ReadWrite, 18_500)] {
+    // About 10 percent above what each was once every tool had its output
+    // schema: 12,761 and 20,275 bytes.
+    for (access, budget) in [(Access::ReadOnly, 14_000), (Access::ReadWrite, 22_300)] {
         let (mut client, _) = connected(access).await;
         let response = client.request("tools/list", json!({})).await;
         let size = serde_json::to_string(&response["result"]).unwrap().len();
