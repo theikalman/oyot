@@ -153,10 +153,14 @@ export function noteLinkOf(ctx: NoteContext) {
     };
 }
 
-/** The hex SHA-256 of a note's Markdown: the revision an edit has to name. */
+/** How many hex characters of the hash make a revision: 64 bits, plenty to notice a change. */
+export const REVISION_LENGTH = 16;
+
+/** The first 16 hex characters of the SHA-256 of a note's Markdown: the revision an edit has to name. */
 export async function revisionOf(markdown: string): Promise<string> {
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(markdown));
-    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    return hex.slice(0, REVISION_LENGTH);
 }
 
 const writeOptions: MarkdownOptions = {

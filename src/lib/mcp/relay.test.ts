@@ -33,7 +33,7 @@ describe('handleMcpRequest', () => {
         expect(read.markdown).toBe(
             `see the cat\n\n![A cat](oyot-attachment://${HASH})\n\n![](oyot-inline-image://1)\n`,
         );
-        expect(read.revision).toMatch(/^[0-9a-f]{64}$/);
+        expect(read.revision).toMatch(/^[0-9a-f]{16}$/);
         expect(read.images).toEqual([
             { ref: HASH, kind: 'attachment', alt: 'A cat' },
             { ref: '1', kind: 'inline', alt: null },

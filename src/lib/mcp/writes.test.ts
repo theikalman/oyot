@@ -34,6 +34,23 @@ describe('editNote', () => {
         expect(markdownOf(ydoc)).toBe('one\n\nTWO\n\nthree\n');
     });
 
+    it('takes a 64-character revision read before they were shortened', async () => {
+        const { ydoc, deps } = setup(p(t('one')));
+        const now = await revisionNow(ydoc);
+
+        const long = await editNote('n1', 'ONE\n', `${now}${'0'.repeat(48)}`, false, deps);
+        expect(long.status).toBe('changed');
+
+        const short = await editNote(
+            'n1',
+            'two\n',
+            (await revisionNow(ydoc)).slice(0, 15),
+            false,
+            deps,
+        );
+        expect(short.status).toBe('conflict');
+    });
+
     it('refuses a rewrite of a revision the note has moved on from, and gives it as it is now', async () => {
         const { ydoc, deps } = setup(p(t('one')));
         const stale = await revisionNow(ydoc);
