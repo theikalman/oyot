@@ -5,7 +5,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
 
 const { handleMcpRequest, parseDataUri } = await import('./relay');
-const { doc, fakeDeps, HASH, image, p, t, ydocOf } = await import('./testDocs');
+const { doc, fakeDeps, h, HASH, image, p, t, task, tasks, ydocOf } = await import('./testDocs');
 type Codec = import('./images').Codec;
 
 const DOT = 'data:image/png;base64,iVBORw0KGgo=';
@@ -83,6 +83,83 @@ describe('handleMcpRequest', () => {
         await expect(handleMcpRequest('readNote', {}, depsFor(note))).rejects.toThrow(
             'docId is missing',
         );
+    });
+});
+
+describe('outline and sections', () => {
+    const note = ydocOf(
+        doc(
+            p(t('opening')),
+            h(1, 'Trip'),
+            p(t('two nights')),
+            tasks(task('book'), task('pack', true)),
+            h(2, 'Food'),
+            image({ src: DOT, alt: null }),
+            p(t('ramen')),
+            h(1, 'Home'),
+            image({ src: `oyot-attachment://${HASH}`, alt: 'A cat' }),
+        ),
+    );
+
+    it('lists the headings with their open tasks and sizes, and the opening', async () => {
+        const out = (await handleMcpRequest('outline', { docId: 'n1' }, depsFor(note))) as {
+            revision: string;
+            bytes: number;
+            opening: unknown;
+            headings: { text: string; level: number; occurrence: number; open_tasks: number }[];
+        };
+        expect(out.revision).toMatch(/^[0-9a-f]{16}$/);
+        expect(out.opening).toEqual({ bytes: 'opening\n'.length, open_tasks: 0 });
+        expect(out.headings.map((s) => [s.text, s.level, s.occurrence, s.open_tasks])).toEqual([
+            ['Trip', 1, 1, 1],
+            ['Food', 2, 1, 0],
+            ['Home', 1, 1, 0],
+        ]);
+    });
+
+    it('reads one section with the whole note revision and its own images', async () => {
+        const whole = (await handleMcpRequest('readNote', { docId: 'n1' }, depsFor(note))) as {
+            revision: string;
+        };
+        const food = (await handleMcpRequest(
+            'readSection',
+            { docId: 'n1', heading: 'food' },
+            depsFor(note),
+        )) as { status: string; markdown: string; revision: string; images: unknown[] };
+        expect(food.status).toBe('found');
+        expect(food.markdown).toBe('## Food\n\n![](oyot-inline-image://1)\n\nramen\n');
+        expect(food.revision).toBe(whole.revision);
+        expect(food.images).toEqual([{ ref: '1', kind: 'inline', alt: null }]);
+
+        const home = (await handleMcpRequest(
+            'readSection',
+            { docId: 'n1', heading: 'Home' },
+            depsFor(note),
+        )) as { images: unknown[] };
+        expect(home.images).toEqual([{ ref: HASH, kind: 'attachment', alt: 'A cat' }]);
+    });
+
+    it('answers an unknown heading with the headings there are', async () => {
+        const out = await handleMcpRequest(
+            'readSection',
+            { docId: 'n1', heading: 'Nope' },
+            depsFor(note),
+        );
+        expect(out).toMatchObject({ status: 'unknown', headings: [{ text: 'Trip' }, {}, {}] });
+    });
+
+    it('adds under a heading when appendNote is given one', async () => {
+        const ydoc = ydocOf(doc(h(1, 'A'), p(t('x')), h(1, 'B')));
+        const done = (await handleMcpRequest(
+            'appendNote',
+            { docId: 'n1', markdown: 'y', underHeading: 'a' },
+            depsFor(ydoc),
+        )) as { status: string };
+        expect(done.status).toBe('changed');
+        const read = (await handleMcpRequest('readNote', { docId: 'n1' }, depsFor(ydoc))) as {
+            markdown: string;
+        };
+        expect(read.markdown).toBe('# A\n\nx\n\ny\n\n# B\n');
     });
 });
 

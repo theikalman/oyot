@@ -6,7 +6,7 @@
 //! editor when the note is open, saved and sent to paired devices otherwise.
 //! None of them deletes a note (decision 11).
 
-use super::notes::{journal_id, note_row};
+use super::notes::{heading_refusal, journal_id, note_row, occurrence};
 use super::tools::{tool, Answer, Args, Context};
 use rmcp::model::{Tool, ToolAnnotations};
 use rusqlite::{params, OptionalExtension};
@@ -130,10 +130,22 @@ pub fn tools() -> Vec<Tool> {
         ),
         write_tool(
             "append_to_note",
-            "Add Markdown to the end of a note. Needs no revision.",
+            "Add Markdown to the end of a note, or of one section of it. Needs no revision.",
             json!({
                 "type": "object",
-                "properties": { "id": { "type": "string" }, "markdown": markdown },
+                "properties": {
+                    "id": { "type": "string" },
+                    "markdown": markdown,
+                    "under_heading": {
+                        "type": "string",
+                        "description": "Add at the end of the section under this heading, as get_outline lists it, rather than the end of the note."
+                    },
+                    "occurrence": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "Which one, counted from 1, when several headings have the same words."
+                    }
+                },
                 "required": ["id", "markdown"]
             }),
             false,
@@ -205,7 +217,13 @@ pub async fn answer(ctx: &Arc<Context>, name: &str, args: &Args) -> Result<Answe
             let id = args.required_str("id")?.to_string();
             let markdown = args.required_str("markdown")?.to_string();
             existing(ctx, &id).await?;
-            append(ctx, id, markdown).await
+            match args.optional_str("under_heading")? {
+                Some(heading) => {
+                    let under = (heading.to_string(), occurrence(args)?);
+                    append_under(ctx, id, markdown, under).await
+                }
+                None => append(ctx, id, markdown).await,
+            }
         }
         "append_to_journal" => append_to_journal(ctx, args).await,
         "rename_note" => rename_note(ctx, args).await,
@@ -368,6 +386,42 @@ async fn append(ctx: &Arc<Context>, id: String, markdown: String) -> Result<Answ
     Ok(Answer::new(
         text,
         json!({ "id": id, "status": done.status, "revision": revision }),
+    ))
+}
+
+/// `append_to_note` under a heading. A heading that is not found or not
+/// clear is an error that lists the note's headings, and nothing is written.
+async fn append_under(
+    ctx: &Arc<Context>,
+    id: String,
+    markdown: String,
+    (heading, occurrence): (String, Option<u64>),
+) -> Result<Answer, String> {
+    let done = ctx
+        .page
+        .ask(
+            "appendNote",
+            json!({
+                "docId": id,
+                "markdown": markdown,
+                "underHeading": heading,
+                "occurrence": occurrence,
+            }),
+        )
+        .await?;
+    let status = done["status"].as_str().unwrap_or_default();
+    if status != "changed" && status != "unchanged" {
+        return Err(heading_refusal(&heading, occurrence, &done));
+    }
+    let revision = done["revision"].as_str().unwrap_or_default();
+    let text = if status == "changed" {
+        format!("Added to {id}, under {heading}. Revision: {revision}\n")
+    } else {
+        "There was nothing to add.\n".to_string()
+    };
+    Ok(Answer::new(
+        text,
+        json!({ "id": id, "status": status, "revision": revision, "under_heading": heading }),
     ))
 }
 

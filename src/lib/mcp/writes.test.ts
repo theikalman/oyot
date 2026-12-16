@@ -3,13 +3,20 @@ import * as Y from 'yjs';
 import { CONTENT_FIELD } from '$lib/editor/contentField';
 import { rootFromYDoc } from '$lib/editor/headlessIndex';
 import { renderNote, revisionOf } from './noteMarkdown';
-import { doc, fakeDeps, HASH, image, p, t, task, tasks, ydocOf } from './testDocs';
+import { doc, fakeDeps, h, HASH, image, p, t, task, tasks, ydocOf } from './testDocs';
 import { blocksOf } from '../../test/blockJson';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
-const { appendToNote, createNoteWith, editNote, MAX_EDITABLE_BYTES, replaceInNote, toggleTodo } =
-    await import('./writes');
+const {
+    appendToNote,
+    appendUnderHeading,
+    createNoteWith,
+    editNote,
+    MAX_EDITABLE_BYTES,
+    replaceInNote,
+    toggleTodo,
+} = await import('./writes');
 
 function setup(...content: unknown[]) {
     const ydoc = ydocOf(doc(...content));
@@ -215,6 +222,79 @@ describe('appendToNote', () => {
     it('changes nothing for nothing', async () => {
         const { deps } = setup(p(t('first')));
         expect((await appendToNote('n1', '   \n', deps)).status).toBe('unchanged');
+    });
+});
+
+describe('appendUnderHeading', () => {
+    const note = () =>
+        setup(
+            p(t('opening')),
+            h(1, 'Plans'),
+            p(t('one')),
+            p(),
+            h(2, 'Ideas'),
+            p(t('idea')),
+            h(1, 'Ideas'),
+            p(t('last')),
+        );
+
+    it('adds in the middle of a note, at the end of the section', async () => {
+        const { ydoc, deps } = note();
+        const result = await appendUnderHeading(
+            'n1',
+            'two\n',
+            { heading: 'plans', occurrence: null },
+            deps,
+        );
+        expect(result).toEqual({ status: 'changed', revision: await revisionNow(ydoc) });
+        // After the section's own last words, so it lands below its subsection, and the
+        // spacing before the next heading is not pushed down.
+        expect(markdownOf(ydoc)).toBe(
+            'opening\n\n# Plans\n\none\n\n## Ideas\n\nidea\n\ntwo\n\n# Ideas\n\nlast\n',
+        );
+    });
+
+    it('adds under the last section, and under a heading by occurrence', async () => {
+        const { ydoc, deps } = note();
+        await appendUnderHeading('n1', 'end\n', { heading: '# IDEAS', occurrence: 2 }, deps);
+        expect(markdownOf(ydoc).endsWith('# Ideas\n\nlast\n\nend\n')).toBe(true);
+    });
+
+    it('adds into a section with nothing under its heading', async () => {
+        const { ydoc, deps } = setup(h(1, 'Empty'), h(1, 'Next'));
+        await appendUnderHeading('n1', 'x\n', { heading: 'Empty', occurrence: null }, deps);
+        expect(markdownOf(ydoc)).toBe('# Empty\n\nx\n\n# Next\n');
+    });
+
+    it('refuses an unknown or an ambiguous heading and lists the note headings', async () => {
+        const { ydoc, deps } = note();
+        const before = markdownOf(ydoc);
+        const headings = [
+            { level: 1, text: 'Plans', occurrence: 1 },
+            { level: 2, text: 'Ideas', occurrence: 1 },
+            { level: 1, text: 'Ideas', occurrence: 2 },
+        ];
+        expect(
+            await appendUnderHeading('n1', 'x', { heading: 'Nope', occurrence: null }, deps),
+        ).toEqual({ status: 'unknown', headings });
+        expect(
+            await appendUnderHeading('n1', 'x', { heading: 'ideas', occurrence: null }, deps),
+        ).toEqual({ status: 'ambiguous', count: 2, headings });
+        expect(
+            await appendUnderHeading('n1', 'x', { heading: 'plans', occurrence: 2 }, deps),
+        ).toEqual({ status: 'occurrence', count: 1, headings });
+        expect(markdownOf(ydoc)).toBe(before);
+    });
+
+    it('changes nothing when there is nothing to add', async () => {
+        const { ydoc, deps } = note();
+        const result = await appendUnderHeading(
+            'n1',
+            '\n',
+            { heading: 'Plans', occurrence: null },
+            deps,
+        );
+        expect(result).toEqual({ status: 'unchanged', revision: await revisionNow(ydoc) });
     });
 });
 

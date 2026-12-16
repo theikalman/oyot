@@ -22,6 +22,7 @@ import {
     type NoteContext,
 } from './noteMarkdown';
 import { planEdit, type EditHunk, type LossyBlock } from './planEdit';
+import { endOfSection, findSection, sectionsOf, type SectionLookup } from './sections';
 import { toggleTodoInDoc, type TodoToggle } from './todos';
 
 /**
@@ -177,6 +178,19 @@ function changedBlocks(hunks: EditHunk[]): number {
     return hunks.reduce((n, h) => n + Math.max(h.to - h.from, h.insert.length), 0);
 }
 
+/** A heading an assistant named, and which of several with the same words it means. */
+export interface HeadingRef {
+    heading: string;
+    occurrence: number | null;
+}
+
+export type AppendResult =
+    | { status: 'changed' | 'unchanged'; revision: string }
+    /** The heading was not found; `headings` are the note's, to choose from. */
+    | (Exclude<SectionLookup, { status: 'found' }> & {
+          headings: { level: number; text: string; occurrence: number }[];
+      });
+
 /**
  * Add Markdown to the end of a note. A note that is nothing but the one empty
  * paragraph every new note has gets the Markdown instead of it, rather than
@@ -187,12 +201,56 @@ export async function appendToNote(
     markdown: string,
     deps: WriteDeps,
 ): Promise<{ status: 'changed' | 'unchanged'; revision: string }> {
+    return appendBlocks(docId, await blocksOf(markdown, deps), deps);
+}
+
+/** Add Markdown to the end of the section `under` names, or say which headings there are. */
+export async function appendUnderHeading(
+    docId: string,
+    markdown: string,
+    under: HeadingRef,
+    deps: WriteDeps,
+): Promise<AppendResult> {
+    return appendUnder(docId, await blocksOf(markdown, deps), under, deps);
+}
+
+/** The blocks of an assistant's Markdown, without the empty paragraphs it uses for spacing. */
+async function blocksOf(markdown: string, deps: WriteDeps): Promise<ProseMirrorNode[]> {
     const ctx = await deps.noteContext();
     const added: ProseMirrorNode[] = [];
     parseNote(markdown, ctx).forEach((node) => {
         if (node.type.name !== 'paragraph' || node.content.size > 0) added.push(node);
     });
-    return appendBlocks(docId, added, deps);
+    return added;
+}
+
+/** Add blocks at the end of a section, looked up inside the edit so nothing typed since moves it. */
+async function appendUnder(
+    docId: string,
+    added: ProseMirrorNode[],
+    under: HeadingRef,
+    deps: WriteDeps,
+): Promise<AppendResult> {
+    const outcome = await deps.editDocument(docId, (ydoc) => {
+        const root = rootFromYDoc(ydoc);
+        const { blocks } = renderNote(root);
+        const { headings } = sectionsOf(root, blocks);
+        const found = findSection(headings, under.heading, under.occurrence);
+        if (found.status !== 'found') {
+            const list = headings.map(({ level, text, occurrence }) => ({
+                level,
+                text,
+                occurrence,
+            }));
+            return { ...found, headings: list };
+        }
+        if (added.length === 0) return { status: 'unchanged' } as const;
+        const at = endOfSection(blocks, found.section);
+        applyEdit(ydoc, [{ from: at, to: at, insert: added }], root.childCount);
+        return { status: 'changed' } as const;
+    });
+    if (outcome.status !== 'changed' && outcome.status !== 'unchanged') return outcome;
+    return { status: outcome.status, revision: (await current(docId, deps)).revision };
 }
 
 async function appendBlocks(

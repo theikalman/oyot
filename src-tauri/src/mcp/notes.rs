@@ -17,7 +17,7 @@ use base64::Engine;
 use rmcp::model::Tool;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -40,11 +40,12 @@ const INLINE_SCHEME: &str = "oyot-inline-image://";
 /// The most notes `read_notes` takes in one call.
 const MAX_READ_NOTES: usize = 10;
 
-const NAMES: [&str; 5] = [
+const NAMES: [&str; 6] = [
     "read_note",
     "read_notes",
     "get_journal",
     "get_journals",
+    "get_outline",
     "read_attachment",
 ];
 
@@ -69,6 +70,15 @@ pub fn tools() -> Vec<Tool> {
                 "type": "object",
                 "properties": {
                     "id": { "type": "string", "description": "The note's id." },
+                    "heading": {
+                        "type": "string",
+                        "description": "Read only the section under this heading, as get_outline lists it."
+                    },
+                    "occurrence": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "Which one, counted from 1, when several headings have the same words."
+                    },
                     "include_images": include_images
                 },
                 "required": ["id"]
@@ -118,6 +128,17 @@ pub fn tools() -> Vec<Tool> {
             }),
         ),
         tool(
+            "get_outline",
+            "List a note's headings in order, each with its level, how many open tasks and how \
+             many bytes of Markdown its section holds, so a long note can be read one section at \
+             a time.",
+            json!({
+                "type": "object",
+                "properties": { "id": { "type": "string", "description": "The note's id." } },
+                "required": ["id"]
+            }),
+        ),
+        tool(
             "read_attachment",
             "Look at one image, or read one email, in a note: an \
              oyot-attachment://<hash> (an email is a link to one, named by its \
@@ -139,9 +160,16 @@ pub async fn answer(ctx: &Arc<Context>, name: &str, args: &Args) -> Result<Answe
         "read_note" => {
             let id = args.required_str("id")?.to_string();
             let include = args.optional_bool("include_images")?.unwrap_or(false);
-            read_note(ctx, id, include).await
+            match args.optional_str("heading")? {
+                Some(heading) => {
+                    let occurrence = occurrence(args)?;
+                    read_section(ctx, id, heading.to_string(), occurrence, include).await
+                }
+                None => read_note(ctx, id, include).await,
+            }
         }
         "read_notes" => read_notes(ctx, args).await,
+        "get_outline" => get_outline(ctx, args).await,
         "get_journal" => get_journal(ctx, args).await,
         "get_journals" => get_journals(ctx, args).await,
         "read_attachment" => read_attachment(ctx, args).await,
@@ -676,6 +704,352 @@ async fn get_journals(ctx: &Arc<Context>, args: &Args) -> Result<Answer, String>
             "left_out": left_out,
         }),
     ))
+}
+
+/// A note's headings, as the page counts them (`outline` in src/lib/mcp/relay.ts).
+#[derive(Deserialize)]
+struct Outline {
+    revision: String,
+    bytes: u64,
+    opening: Option<Weight>,
+    headings: Vec<OutlineHeading>,
+}
+
+#[derive(Deserialize)]
+struct Weight {
+    bytes: u64,
+    open_tasks: u64,
+}
+
+#[derive(Deserialize)]
+struct OutlineHeading {
+    level: u64,
+    text: String,
+    occurrence: u64,
+    open_tasks: u64,
+    bytes: u64,
+}
+
+async fn get_outline(ctx: &Arc<Context>, args: &Args) -> Result<Answer, String> {
+    let id = args.required_str("id")?.to_string();
+    let row = {
+        let id = id.clone();
+        ctx.sql(move |db| note_row(db, &id)).await?
+    }
+    .ok_or_else(|| format!("There is no note with id {id:?}."))?;
+    let outline: Outline =
+        serde_json::from_value(ctx.page.ask("outline", json!({ "docId": id })).await?)
+            .map_err(|e| format!("Oyot's window answered with something else: {e}"))?;
+
+    let weight = |bytes: u64, open: u64| format!("{bytes} bytes, {open} open {}", count_word(open));
+    let mut text = format!(
+        "Outline of {} (id {id}, {}). Revision: {}. {} bytes of Markdown.\n",
+        row.title, row.kind, outline.revision, outline.bytes
+    );
+    if let Some(opening) = &outline.opening {
+        text.push_str(&format!(
+            "Before the first heading: {}\n",
+            weight(opening.bytes, opening.open_tasks)
+        ));
+    }
+    if outline.headings.is_empty() {
+        text.push_str("No headings.\n");
+    }
+    let repeated = repeated_headings(outline.headings.iter().map(|h| h.text.as_str()));
+    for heading in &outline.headings {
+        let again = if repeated.contains(&heading_key(&heading.text)) {
+            format!(" (occurrence {})", heading.occurrence)
+        } else {
+            String::new()
+        };
+        text.push_str(&format!(
+            "{} {}{again} - {}\n",
+            "#".repeat(heading.level as usize),
+            heading.text,
+            weight(heading.bytes, heading.open_tasks)
+        ));
+    }
+    if !outline.headings.is_empty() {
+        text.push_str("\nread_note with a heading reads just that section.\n");
+    }
+
+    let headings: Vec<Value> = outline
+        .headings
+        .iter()
+        .map(|h| {
+            json!({
+                "level": h.level,
+                "text": h.text,
+                "occurrence": h.occurrence,
+                "open_tasks": h.open_tasks,
+                "bytes": h.bytes,
+            })
+        })
+        .collect();
+    Ok(Answer::new(
+        text,
+        json!({
+            "id": id,
+            "title": row.title,
+            "type": row.kind,
+            "revision": outline.revision,
+            "bytes": outline.bytes,
+            "opening": outline.opening.map(|o| json!({ "bytes": o.bytes, "open_tasks": o.open_tasks })),
+            "headings": headings,
+        }),
+    ))
+}
+
+fn count_word(open: u64) -> &'static str {
+    if open == 1 {
+        "task"
+    } else {
+        "tasks"
+    }
+}
+
+/// A heading as an assistant names it, the way the page matches it.
+fn heading_key(text: &str) -> String {
+    text.trim()
+        .trim_start_matches('#')
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// The headings whose words appear more than once.
+fn repeated_headings<'a>(texts: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for text in texts {
+        *seen.entry(heading_key(text)).or_default() += 1;
+    }
+    seen.into_iter()
+        .filter(|(_, n)| *n > 1)
+        .map(|(key, _)| key)
+        .collect()
+}
+
+/// What an assistant is told when the heading it named cannot be found: what
+/// went wrong, and the note's headings to choose from. `answer` is the page's.
+pub(super) fn heading_refusal(heading: &str, occurrence: Option<u64>, answer: &Value) -> String {
+    let count = answer["count"].as_u64().unwrap_or(0);
+    let mut text = match (answer["status"].as_str(), occurrence) {
+        (Some("ambiguous"), _) => format!(
+            "{heading:?} is the heading of {count} sections. Say which with occurrence, from 1 \
+             to {count}."
+        ),
+        (Some("occurrence"), Some(n)) => format!(
+            "There {} only {count} {heading:?} {}, so there is no occurrence {n}.",
+            if count == 1 { "is" } else { "are" },
+            if count == 1 { "heading" } else { "headings" }
+        ),
+        _ => format!("There is no heading {heading:?} in this note."),
+    };
+    let headings = answer["headings"].as_array().cloned().unwrap_or_default();
+    if headings.is_empty() {
+        text.push_str(" The note has no headings.");
+        return text;
+    }
+    let repeated = repeated_headings(headings.iter().filter_map(|h| h["text"].as_str()));
+    text.push_str(" Its headings are:\n");
+    for h in &headings {
+        let words = h["text"].as_str().unwrap_or_default();
+        let again = if repeated.contains(&heading_key(words)) {
+            format!(" (occurrence {})", h["occurrence"].as_u64().unwrap_or(1))
+        } else {
+            String::new()
+        };
+        text.push_str(&format!(
+            "{} {words}{again}\n",
+            "#".repeat(h["level"].as_u64().unwrap_or(1) as usize)
+        ));
+    }
+    text
+}
+
+/// What the page answers to `readSection`: one section, under the whole
+/// note's revision.
+#[derive(Deserialize)]
+struct RenderedSection {
+    markdown: String,
+    revision: String,
+    images: Vec<RenderedImage>,
+    heading: SectionHeading,
+}
+
+#[derive(Deserialize)]
+struct SectionHeading {
+    level: u64,
+    text: String,
+    occurrence: u64,
+}
+
+/// `read_note` with a heading: only that section's Markdown, under the same
+/// header, and the revision of the whole note.
+async fn read_section(
+    ctx: &Arc<Context>,
+    id: String,
+    heading: String,
+    occurrence: Option<u64>,
+    include_images: bool,
+) -> Result<Answer, String> {
+    let row = {
+        let id = id.clone();
+        ctx.sql(move |db| note_row(db, &id)).await?
+    }
+    .ok_or_else(|| format!("There is no note with id {id:?}."))?;
+
+    let found = ctx
+        .page
+        .ask(
+            "readSection",
+            json!({ "docId": id, "heading": heading, "occurrence": occurrence }),
+        )
+        .await?;
+    if found["status"] != "found" {
+        return Err(heading_refusal(&heading, occurrence, &found));
+    }
+    let section: RenderedSection = serde_json::from_value(found)
+        .map_err(|e| format!("Oyot's window answered with something else: {e}"))?;
+
+    let hashes: Vec<String> = section
+        .images
+        .iter()
+        .filter(|i| i.kind == "attachment")
+        .map(|i| i.reference.clone())
+        .collect();
+    let stored = ctx.sql(move |db| stored_attachments(db, &hashes)).await?;
+
+    let words = &section.heading.text;
+    let mut text = format!(
+        "Title: {}\nId: {} ({})\nCreated {}, updated {}\nRevision: {}\n\
+         Section: {} {words} (occurrence {}), not the whole note. The revision is the whole note's.\n",
+        row.title,
+        id,
+        row.kind,
+        day(row.created_at),
+        day(row.updated_at),
+        section.revision,
+        "#".repeat(section.heading.level as usize),
+        section.heading.occurrence
+    );
+    let mut images = Vec::new();
+    if !section.images.is_empty() {
+        text.push_str("Images (see read_attachment):\n");
+    }
+    for image in &section.images {
+        let (address, detail, available) = if image.kind == "inline" {
+            (
+                format!("{INLINE_SCHEME}{}", image.reference),
+                "inline; give read_attachment this note's id".to_string(),
+                true,
+            )
+        } else {
+            let found = stored.get(&image.reference);
+            let detail = match found {
+                Some((mime, true)) => mime.clone(),
+                Some((mime, false)) => format!("{mime}, not on this device yet"),
+                None => "not on this device yet".to_string(),
+            };
+            (
+                format!("{ATTACHMENT_SCHEME}{}", image.reference),
+                detail,
+                matches!(found, Some((_, true))),
+            )
+        };
+        let alt = image
+            .alt
+            .as_deref()
+            .map(|a| format!(" \"{a}\""))
+            .unwrap_or_default();
+        text.push_str(&format!("- {address}{alt} ({detail})\n"));
+        images.push(json!({
+            "ref": address,
+            "kind": image.kind,
+            "alt": image.alt,
+            "mime": found_mime(&stored, image),
+            "available": available,
+        }));
+    }
+
+    let truncated = section.markdown.len() > MAX_MARKDOWN;
+    let markdown = if truncated {
+        let mut cut = MAX_MARKDOWN;
+        while !section.markdown.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        format!(
+            "{}\n\n[Cut short: the section is {} KB, and only the first {} KB is shown.]\n",
+            &section.markdown[..cut],
+            section.markdown.len() / 1000,
+            MAX_MARKDOWN / 1000
+        )
+    } else {
+        section.markdown.clone()
+    };
+    text.push_str("\n---\n\n");
+    text.push_str(&markdown);
+
+    let mut answer = Answer::new(
+        text,
+        json!({
+            "id": id,
+            "title": row.title,
+            "type": row.kind,
+            "created_at": iso(row.created_at),
+            "updated_at": iso(row.updated_at),
+            "revision": section.revision,
+            "section": {
+                "level": section.heading.level,
+                "text": section.heading.text,
+                "occurrence": section.heading.occurrence,
+            },
+            "markdown": markdown,
+            "truncated": truncated,
+            "images": images,
+        }),
+    );
+
+    if include_images {
+        let mut budget = RESULT_IMAGE_BUDGET;
+        let mut skipped = Vec::new();
+        for (n, image) in section.images.iter().enumerate() {
+            if answer.images.len() >= MAX_IMAGES_PER_NOTE || budget < MIN_IMAGE_BUDGET {
+                skipped.push(format!("image {} (no room left in this answer)", n + 1));
+                continue;
+            }
+            let target = if image.kind == "inline" {
+                Target::Inline {
+                    note_id: id.clone(),
+                    id: image.reference.clone(),
+                }
+            } else {
+                Target::Attachment(image.reference.clone())
+            };
+            match fetch_image(ctx, &target, budget).await {
+                Ok(fitted) => {
+                    budget = budget.saturating_sub(fitted.bytes.len());
+                    answer.images.push(fitted.block(&target.address(), n + 1));
+                }
+                Err(reason) => skipped.push(format!("image {}: {reason}", n + 1)),
+            }
+        }
+        if !skipped.is_empty() {
+            answer.text.push_str(&format!(
+                "\n[Images not included: {}]\n",
+                skipped.join("; ")
+            ));
+        }
+    }
+    Ok(answer)
+}
+
+/// The `occurrence` argument, counted from 1, when one was given.
+pub(super) fn occurrence(args: &Args) -> Result<Option<u64>, String> {
+    // 0 is the default and not a valid answer, so it can only mean "not given".
+    let n = args.count("occurrence", 0, 1, 10_000)?;
+    Ok((n > 0).then_some(n))
 }
 
 /// A journal's id, from its day: the title is the day as `YYYY-MM-DD`, and

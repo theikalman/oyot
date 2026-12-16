@@ -247,6 +247,7 @@ async fn read_only_lists_the_tools_that_read() {
             "read_notes",
             "get_journal",
             "get_journals",
+            "get_outline",
             "list_todos",
             "list_tags",
             "notes_with_tag",
@@ -671,7 +672,7 @@ async fn the_socket_serves_clients_and_changing_the_setting_ends_their_sessions(
     let stream = tokio::net::UnixStream::connect(&path).await.unwrap();
     let (mut client, info) = Client::start(stream).await;
     assert_eq!(info["result"]["serverInfo"]["name"], "oyot");
-    assert_eq!(client.tools().await.len(), 11);
+    assert_eq!(client.tools().await.len(), 12);
     assert_eq!(listener.connected(), 1);
 
     listener.drop_sessions();
@@ -934,6 +935,148 @@ async fn a_very_long_note_is_cut_short_and_says_so() {
     let result = client.call("read_note", json!({ "id": "n1" })).await;
     assert_eq!(result["structuredContent"]["truncated"], true);
     assert!(text(&result).contains("[Cut short: the note is 300 KB"));
+}
+
+fn headings() -> Value {
+    json!([
+        { "level": 1, "text": "Trip", "occurrence": 1 },
+        { "level": 2, "text": "Ideas", "occurrence": 1 },
+        { "level": 2, "text": "Ideas", "occurrence": 2 }
+    ])
+}
+
+#[tokio::test]
+async fn an_outline_lists_the_headings_with_what_each_section_holds() {
+    let s = setup(Access::ReadOnly);
+    s.page.answer(
+        "outline",
+        json!({
+            "revision": "rev-1",
+            "bytes": 900,
+            "opening": { "bytes": 40, "open_tasks": 1 },
+            "headings": [
+                { "level": 1, "text": "Trip", "occurrence": 1, "open_tasks": 2, "bytes": 800 },
+                { "level": 2, "text": "Ideas", "occurrence": 1, "open_tasks": 0, "bytes": 300 },
+                { "level": 2, "text": "Ideas", "occurrence": 2, "open_tasks": 1, "bytes": 90 }
+            ]
+        }),
+    );
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+
+    let result = client.call("get_outline", json!({ "id": "n1" })).await;
+    assert_eq!(result["isError"], false, "{result}");
+    let shown = text(&result);
+    assert!(shown.starts_with("Outline of Kyoto trip (id n1, note). Revision: rev-1. 900 bytes"));
+    assert!(shown.contains("Before the first heading: 40 bytes, 1 open task\n"));
+    assert!(shown.contains("# Trip - 800 bytes, 2 open tasks\n"));
+    assert!(shown.contains("## Ideas (occurrence 1) - 300 bytes, 0 open tasks\n"));
+    assert!(shown.contains("## Ideas (occurrence 2) - 90 bytes, 1 open task\n"));
+    let data = &result["structuredContent"];
+    assert_eq!(data["revision"], "rev-1");
+    assert_eq!(data["opening"], json!({ "bytes": 40, "open_tasks": 1 }));
+    assert_eq!(data["headings"][2]["occurrence"], 2);
+    assert_eq!(data["headings"][1]["bytes"], 300);
+    assert_eq!(s.page.asked.lock()[0].1, json!({ "docId": "n1" }));
+
+    let missing = client.call("get_outline", json!({ "id": "nope" })).await;
+    assert_eq!(missing["isError"], true);
+    assert_eq!(s.page.methods(), ["outline"]);
+}
+
+#[tokio::test]
+async fn one_section_is_read_under_the_notes_header_and_revision() {
+    let s = setup(Access::ReadOnly);
+    s.page.answer(
+        "readSection",
+        json!({
+            "status": "found",
+            "markdown": "## Ideas\n\nramen\n",
+            "revision": "rev-9",
+            "images": [{ "ref": "1", "kind": "inline", "alt": null }],
+            "heading": { "level": 2, "text": "Ideas", "occurrence": 2 }
+        }),
+    );
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+
+    let result = client
+        .call(
+            "read_note",
+            json!({ "id": "n1", "heading": "## ideas", "occurrence": 2 }),
+        )
+        .await;
+    assert_eq!(result["isError"], false, "{result}");
+    let shown = text(&result);
+    assert!(
+        shown.starts_with("Title: Kyoto trip\nId: n1 (note)\n"),
+        "{shown}"
+    );
+    assert!(shown.contains("Revision: rev-9\n"));
+    assert!(shown.contains("Section: ## Ideas (occurrence 2), not the whole note."));
+    assert!(
+        shown.contains("- oyot-inline-image://1 (inline; give read_attachment this note's id)\n")
+    );
+    assert!(shown.ends_with("---\n\n## Ideas\n\nramen\n"));
+    let data = &result["structuredContent"];
+    assert_eq!(data["revision"], "rev-9");
+    assert_eq!(data["markdown"], "## Ideas\n\nramen\n");
+    assert_eq!(data["section"]["occurrence"], 2);
+    assert_eq!(
+        s.page.asked.lock()[0].1,
+        json!({ "docId": "n1", "heading": "## ideas", "occurrence": 2 })
+    );
+}
+
+#[tokio::test]
+async fn a_heading_that_is_unknown_or_unclear_is_refused_with_the_headings() {
+    let s = setup(Access::ReadOnly);
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+
+    s.page.answer(
+        "readSection",
+        json!({ "status": "unknown", "headings": headings() }),
+    );
+    let unknown = client
+        .call("read_note", json!({ "id": "n1", "heading": "Plans" }))
+        .await;
+    assert_eq!(unknown["isError"], true);
+    let shown = text(&unknown);
+    assert!(shown.starts_with("There is no heading \"Plans\" in this note. Its headings are:\n"));
+    assert!(shown.contains("# Trip\n## Ideas (occurrence 1)\n## Ideas (occurrence 2)\n"));
+
+    s.page.answer(
+        "readSection",
+        json!({ "status": "ambiguous", "count": 2, "headings": headings() }),
+    );
+    let ambiguous = client
+        .call("read_note", json!({ "id": "n1", "heading": "Ideas" }))
+        .await;
+    assert!(text(&ambiguous).starts_with(
+        "\"Ideas\" is the heading of 2 sections. Say which with occurrence, from 1 to 2."
+    ));
+
+    s.page.answer(
+        "readSection",
+        json!({ "status": "occurrence", "count": 1, "headings": [] }),
+    );
+    let beyond = client
+        .call(
+            "read_note",
+            json!({ "id": "n1", "heading": "Trip", "occurrence": 3 }),
+        )
+        .await;
+    assert_eq!(
+        text(&beyond),
+        "There is only 1 \"Trip\" heading, so there is no occurrence 3. The note has no headings."
+    );
+
+    let zero = client
+        .call(
+            "read_note",
+            json!({ "id": "n1", "heading": "Trip", "occurrence": 0 }),
+        )
+        .await;
+    assert_eq!(zero["isError"], true);
+    assert!(text(&zero).contains("occurrence must be a whole number from 1"));
 }
 
 #[tokio::test]
@@ -1221,7 +1364,7 @@ async fn read_only_offers_no_tool_that_writes_and_refuses_one() {
 async fn read_write_offers_the_tools_that_write_and_none_that_delete() {
     let (mut client, _) = connected(Access::ReadWrite).await;
     let tools = client.tools().await;
-    assert_eq!(tools.len(), 19);
+    assert_eq!(tools.len(), 20);
     for name in [
         "create_note",
         "create_note_from_html",
@@ -1402,6 +1545,57 @@ async fn a_journal_is_made_for_a_day_that_has_none_before_it_is_added_to() {
     assert_eq!(
         asked[2].1,
         json!({ "docId": "21 Oct 2026", "markdown": "- b" })
+    );
+}
+
+#[tokio::test]
+async fn an_append_can_go_under_a_heading_and_a_heading_not_found_writes_nothing() {
+    let s = setup(Access::ReadWrite);
+    s.page.answer(
+        "appendNote",
+        json!({ "status": "changed", "revision": "rev-3" }),
+    );
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+
+    let added = client
+        .call(
+            "append_to_note",
+            json!({ "id": "n1", "markdown": "- x", "under_heading": "Ideas", "occurrence": 2 }),
+        )
+        .await;
+    assert_eq!(added["isError"], false, "{added}");
+    assert_eq!(text(&added), "Added to n1, under Ideas. Revision: rev-3\n");
+    assert_eq!(added["structuredContent"]["revision"], "rev-3");
+    assert_eq!(
+        s.page.asked.lock()[0].1,
+        json!({ "docId": "n1", "markdown": "- x", "underHeading": "Ideas", "occurrence": 2 })
+    );
+
+    s.page.answer(
+        "appendNote",
+        json!({ "status": "ambiguous", "count": 2, "headings": headings() }),
+    );
+    let refused = client
+        .call(
+            "append_to_note",
+            json!({ "id": "n1", "markdown": "- x", "under_heading": "Ideas" }),
+        )
+        .await;
+    assert_eq!(refused["isError"], true);
+    assert!(text(&refused).contains("\"Ideas\" is the heading of 2 sections"));
+    assert!(text(&refused).contains("## Ideas (occurrence 2)\n"));
+
+    // Without a heading the request is what it was before.
+    s.page.answer(
+        "appendNote",
+        json!({ "status": "changed", "revision": "rev-4" }),
+    );
+    client
+        .call("append_to_note", json!({ "id": "n1", "markdown": "- y" }))
+        .await;
+    assert_eq!(
+        s.page.asked.lock()[2].1,
+        json!({ "docId": "n1", "markdown": "- y" })
     );
 }
 
