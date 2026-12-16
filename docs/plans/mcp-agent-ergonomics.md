@@ -27,7 +27,7 @@ Status is one of: Not started, In progress, PR open, Merged, Dropped.
 | E    | `read_note` says a note's tags, links, backlinks and pin      | `feat/mcp-read-note-metadata`   | [#114](https://github.com/theikalman/oyot/pull/114) | PR open     |
 | F    | Sections: `get_outline`, read and append by heading           | `feat/mcp-sections`             |                                                     | In progress |
 | G    | Notes and journals as MCP resources                           | `feat/mcp-resources`            |                                                     | In progress |
-| H    | Server instructions with today's date, and MCP prompts        | `feat/mcp-instructions-prompts` |                                                     | In progress |
+| H    | Server instructions with today's date, and MCP prompts        | `feat/mcp-instructions-prompts` | [#117](https://github.com/theikalman/oyot/pull/117) | PR open     |
 | I    | Tool metadata: output schemas, titles, hints, text/data agree | `feat/mcp-tool-metadata`        |                                                     | In progress |
 | J    | A shorter revision                                            | `feat/mcp-short-revision`       | [#112](https://github.com/theikalman/oyot/pull/112) | PR open     |
 | K    | Setup snippets for Cursor, VS Code and Codex                  | `feat/mcp-more-clients`         | [#113](https://github.com/theikalman/oyot/pull/113) | PR open     |
