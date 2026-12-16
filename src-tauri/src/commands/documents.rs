@@ -927,7 +927,7 @@ pub fn run_search(
     let Some(match_query) = indexer::to_fts_query(query) else {
         return Ok(Vec::new());
     };
-    search_index(db, &match_query, doc_type, None, limit)
+    search_index(db, &match_query, doc_type, None, (None, None), limit)
 }
 
 fn check_kind(doc_type: Option<&str>) -> Result<(), String> {
@@ -950,26 +950,30 @@ pub enum Matched {
 /// query of two or more terms that no document answers in full is searched
 /// again for any of them. An assistant sends a sentence, and one word the
 /// note lacks should not hide it. `tag` is a normalized tag name that a hit,
-/// or the note holding a hit's email, must carry.
+/// or the note holding a hit's email, must carry. `updated` is the earliest
+/// and latest `updated_at` a hit may have, in milliseconds, both inclusive.
+/// They narrow every search, the one for any word too, so a fallback never
+/// brings in a note outside the dates.
 pub fn run_agent_search(
     db: &Connection,
     query: &str,
     doc_type: Option<&str>,
     tag: Option<&str>,
+    updated: (Option<i64>, Option<i64>),
     limit: usize,
 ) -> Result<(Vec<SearchHit>, Matched), String> {
     check_kind(doc_type)?;
     let Some(all) = indexer::to_agent_fts_query(query, false) else {
         return Ok((Vec::new(), Matched::All));
     };
-    let hits = search_index(db, &all.match_query, doc_type, tag, limit)?;
+    let hits = search_index(db, &all.match_query, doc_type, tag, updated, limit)?;
     if !hits.is_empty() || all.terms < 2 {
         return Ok((hits, Matched::All));
     }
     let Some(any) = indexer::to_agent_fts_query(query, true) else {
         return Ok((hits, Matched::All));
     };
-    let hits = search_index(db, &any.match_query, doc_type, tag, limit)?;
+    let hits = search_index(db, &any.match_query, doc_type, tag, updated, limit)?;
     Ok((hits, Matched::Any))
 }
 
@@ -978,6 +982,7 @@ fn search_index(
     match_query: &str,
     doc_type: Option<&str>,
     tag: Option<&str>,
+    updated: (Option<i64>, Option<i64>),
     limit: usize,
 ) -> Result<Vec<SearchHit>, String> {
     // The match markers are ASCII start-of-text and end-of-text. A note cannot
@@ -1013,33 +1018,45 @@ fn search_index(
                 AND (?4 IS NULL OR EXISTS (
                         SELECT 1 FROM document_tags t
                          WHERE t.document_id = d.id AND t.name = ?4))
+                AND (?5 IS NULL OR d.updated_at >= ?5)
+                AND (?6 IS NULL OR d.updated_at <= ?6)
               ORDER BY bm25(document_search, 0.0, 10.0, 1.0)
               LIMIT ?3",
         )
         .map_err(|e| e.to_string())?;
 
     let results: Vec<SearchHit> = stmt
-        .query_map(params![match_query, doc_type, limit as i64, tag], |row| {
-            let title: String = row.get(2)?;
-            Ok(SearchHit {
-                id: row.get(0)?,
-                doc_type: row.get(1)?,
-                marked_title: row
-                    .get::<_, Option<String>>(3)?
-                    .unwrap_or_else(|| title.clone()),
-                title,
-                snippet: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
-                in_email: None,
-                updated_at: row.get(5)?,
-            })
-        })
+        .query_map(
+            params![
+                match_query,
+                doc_type,
+                limit as i64,
+                tag,
+                updated.0,
+                updated.1
+            ],
+            |row| {
+                let title: String = row.get(2)?;
+                Ok(SearchHit {
+                    id: row.get(0)?,
+                    doc_type: row.get(1)?,
+                    marked_title: row
+                        .get::<_, Option<String>>(3)?
+                        .unwrap_or_else(|| title.clone()),
+                    title,
+                    snippet: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                    in_email: None,
+                    updated_at: row.get(5)?,
+                })
+            },
+        )
         .map_err(|e| e.to_string())?
         .filter_map(|r| r.ok())
         .collect();
 
     let mut results = results;
     if results.len() < limit {
-        let more = email_hits(db, match_query, doc_type, tag, limit)?;
+        let more = email_hits(db, match_query, doc_type, tag, updated, limit)?;
         for hit in more {
             if results.len() >= limit {
                 break;
@@ -1064,6 +1081,7 @@ fn email_hits(
     match_query: &str,
     doc_type: Option<&str>,
     tag: Option<&str>,
+    updated: (Option<i64>, Option<i64>),
     limit: usize,
 ) -> Result<Vec<SearchHit>, String> {
     let mut stmt = db
@@ -1080,24 +1098,36 @@ fn email_hits(
                 AND (?4 IS NULL OR EXISTS (
                         SELECT 1 FROM document_tags t
                          WHERE t.document_id = d.id AND t.name = ?4))
+                AND (?5 IS NULL OR d.updated_at >= ?5)
+                AND (?6 IS NULL OR d.updated_at <= ?6)
               ORDER BY bm25(email_search)
               LIMIT ?3",
         )
         .map_err(|e| e.to_string())?;
     let mut hits: Vec<SearchHit> = Vec::new();
     let rows = stmt
-        .query_map(params![match_query, doc_type, limit as i64, tag], |row| {
-            let title: String = row.get(2)?;
-            Ok(SearchHit {
-                id: row.get(0)?,
-                doc_type: row.get(1)?,
-                marked_title: title.clone(),
-                title,
-                snippet: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
-                in_email: Some(row.get::<_, Option<String>>(3)?.unwrap_or_default()),
-                updated_at: row.get(5)?,
-            })
-        })
+        .query_map(
+            params![
+                match_query,
+                doc_type,
+                limit as i64,
+                tag,
+                updated.0,
+                updated.1
+            ],
+            |row| {
+                let title: String = row.get(2)?;
+                Ok(SearchHit {
+                    id: row.get(0)?,
+                    doc_type: row.get(1)?,
+                    marked_title: title.clone(),
+                    title,
+                    snippet: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                    in_email: Some(row.get::<_, Option<String>>(3)?.unwrap_or_default()),
+                    updated_at: row.get(5)?,
+                })
+            },
+        )
         .map_err(|e| e.to_string())?;
     // A note holding two emails that match is one hit, by the better.
     for hit in rows.filter_map(|r| r.ok()) {
@@ -2517,9 +2547,11 @@ mod tests {
         assert!(search(&db, "pineapple dinner").unwrap().is_empty());
         assert_eq!(search(&db, "\"pineapple lunch\"").unwrap().len(), 1);
 
-        let (hits, matched) = run_agent_search(&db, "pineapple dinner", None, None, 10).unwrap();
+        let (hits, matched) =
+            run_agent_search(&db, "pineapple dinner", None, None, (None, None), 10).unwrap();
         assert_eq!((hit_ids(&hits), matched), (vec!["d1"], Matched::Any));
-        let (hits, _) = run_agent_search(&db, "\"pineapple lunch\"", None, None, 10).unwrap();
+        let (hits, _) =
+            run_agent_search(&db, "\"pineapple lunch\"", None, None, (None, None), 10).unwrap();
         assert!(hits.is_empty());
     }
 
