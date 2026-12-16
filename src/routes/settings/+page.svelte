@@ -14,13 +14,13 @@
     import { noteData } from '$lib/settings/noteData.svelte';
     import { backupHealth } from '$lib/backup/health.svelte';
     import {
-        claudeCodeCommand,
-        claudeDesktopConfig,
         connectedLine,
         getMcpSettings,
-        launchLine,
+        MCP_CLIENTS,
         setMcpAccess,
+        setupFor,
         type McpAccess,
+        type McpClient,
         type McpSettings,
     } from '$lib/mcp/settings';
     import { onDestroy, onMount } from 'svelte';
@@ -76,6 +76,8 @@
     let access = $state<McpAccess>('off');
     let savingMcp = $state(false);
     let showHowTo = $state(false);
+    let client = $state<McpClient>('claude_desktop');
+    let setup = $derived(mcp ? setupFor(client, mcp) : null);
 
     async function changeAccess(wanted: McpAccess) {
         const before = mcp?.access ?? 'off';
@@ -244,44 +246,39 @@
                         </button>
                     </div>
                     {#if showHowTo}
-                        <div class="srow top">
+                        <div class="srow">
                             <span class="indent"></span>
                             <div class="grow">
-                                <div class="lbl">Claude Desktop</div>
-                                <div class="desc">
-                                    In Claude Desktop, open Settings, then Developer, then Edit
-                                    Config. Add this to the file, and restart Claude Desktop.
+                                <div class="lbl">Assistant</div>
+                                <div class="desc">Pick yours to see how to connect it.</div>
+                            </div>
+                            <Select
+                                bind:value={client}
+                                options={MCP_CLIENTS}
+                                label="Assistant to connect"
+                            />
+                        </div>
+                        {#if setup}
+                            <div class="srow top">
+                                <span class="indent"></span>
+                                <div class="grow">
+                                    <div class="desc">{setup.steps}</div>
+                                    {#each setup.snippets as snippet (snippet.text)}
+                                        <div class="snippet">
+                                            <div class="grow">
+                                                {#if snippet.title}
+                                                    <div class="lbl">{snippet.title}</div>
+                                                {/if}
+                                                <pre class="cmd">{snippet.text}</pre>
+                                            </div>
+                                            <button class="btn" onclick={() => copy(snippet.text)}>
+                                                <Icon name="copy" size={14} />Copy
+                                            </button>
+                                        </div>
+                                    {/each}
                                 </div>
-                                <pre class="cmd">{claudeDesktopConfig(mcp)}</pre>
                             </div>
-                            <button class="btn" onclick={() => copy(claudeDesktopConfig(mcp!))}>
-                                <Icon name="copy" size={14} />Copy
-                            </button>
-                        </div>
-                        <div class="srow top">
-                            <span class="indent"></span>
-                            <div class="grow">
-                                <div class="lbl">Claude Code</div>
-                                <div class="desc">Run this once in a terminal.</div>
-                                <code class="cmd">{claudeCodeCommand(mcp)}</code>
-                            </div>
-                            <button class="btn" onclick={() => copy(claudeCodeCommand(mcp!))}>
-                                <Icon name="copy" size={14} />Copy
-                            </button>
-                        </div>
-                        <div class="srow top">
-                            <span class="indent"></span>
-                            <div class="grow">
-                                <div class="lbl">Another assistant</div>
-                                <div class="desc">
-                                    Give it this command to start, as a local MCP server.
-                                </div>
-                                <code class="cmd">{launchLine(mcp)}</code>
-                            </div>
-                            <button class="btn" onclick={() => copy(launchLine(mcp!))}>
-                                <Icon name="copy" size={14} />Copy
-                            </button>
-                        </div>
+                        {/if}
                     {/if}
                 </div>
             </section>
@@ -306,6 +303,13 @@
     .indent {
         width: 36px;
         flex: none;
+    }
+
+    .snippet {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        margin-top: 12px;
     }
 
     .cmd {
