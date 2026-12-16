@@ -333,6 +333,15 @@ fn list_notes(db: &Connection, args: &Args) -> Result<Answer, String> {
     };
     let after = args.day("updated_after", false)?;
     let before = args.day("updated_before", true)?;
+    if let (Some(a), Some(b)) = (after, before) {
+        if a > b {
+            return Err(format!(
+                "updated_after ({}) is after updated_before ({}). Give the earlier day as updated_after.",
+                args.optional_str("updated_after")?.unwrap_or_default(),
+                args.optional_str("updated_before")?.unwrap_or_default()
+            ));
+        }
+    }
     let limit = args.count("limit", LIST_DEFAULT, 1, LIST_MAX)? as usize;
     let offset = args.count("offset", 0, 0, u64::MAX)? as usize;
 
@@ -382,6 +391,15 @@ fn list_todos(db: &Connection, args: &Args) -> Result<Answer, String> {
     // Journals are titled by their day, so a bound is compared as one.
     let from = args.day("from", false)?.map(day);
     let to = args.day("to", true)?.map(day);
+    if let (Some(f), Some(t)) = (&from, &to) {
+        if f > t {
+            return Err(format!(
+                "from ({}) is after to ({}). Give the earlier day as from.",
+                args.optional_str("from")?.unwrap_or_default(),
+                args.optional_str("to")?.unwrap_or_default()
+            ));
+        }
+    }
     let tag = match args.optional_str("tag")? {
         None => None,
         Some(raw) => match normalize_tag(raw) {
