@@ -276,6 +276,7 @@ pub(super) async fn read_note(
             }
         }
         if !skipped.is_empty() {
+            answer.data["images_not_included"] = json!(skipped);
             answer.text.push_str(&format!(
                 "\n[Images not included: {}]\n",
                 skipped.join("; ")
@@ -531,6 +532,7 @@ fn email_answer(address: &str, bytes: &[u8]) -> Result<Answer, String> {
             "to": view.to,
             "cc": view.cc,
             "date": view.date,
+            "body": shown,
             "truncated": truncated,
             "files": view.parts.iter().map(|part| json!({
                 "name": part.name,

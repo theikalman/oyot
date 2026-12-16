@@ -17,6 +17,7 @@ mod imagesize;
 mod listener;
 mod notes;
 pub mod page;
+mod schemas;
 mod server;
 #[cfg(test)]
 mod tests;
