@@ -1142,7 +1142,7 @@ async fn read_only_offers_no_tool_that_writes_and_refuses_one() {
 async fn read_write_offers_the_tools_that_write_and_none_that_delete() {
     let (mut client, _) = connected(Access::ReadWrite).await;
     let tools = client.tools().await;
-    assert_eq!(tools.len(), 17);
+    assert_eq!(tools.len(), 18);
     for name in [
         "create_note",
         "create_note_from_html",
