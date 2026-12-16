@@ -8,7 +8,7 @@ import { blocksOf } from '../../test/blockJson';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
-const { appendToNote, createNoteWith, editNote, MAX_EDITABLE_BYTES, toggleTodo } =
+const { appendToNote, createNoteWith, editNote, MAX_EDITABLE_BYTES, replaceInNote, toggleTodo } =
     await import('./writes');
 
 function setup(...content: unknown[]) {
@@ -80,6 +80,102 @@ describe('editNote', () => {
         const result = await editNote('n1', 'short\n', await revisionNow(ydoc), false, deps);
         expect(result).toEqual({ status: 'too_long', bytes: MAX_EDITABLE_BYTES + 2 });
         expect(markdownOf(ydoc).length).toBe(MAX_EDITABLE_BYTES + 2);
+    });
+});
+
+describe('replaceInNote', () => {
+    it('changes one passage and keeps every other block as the same node', async () => {
+        const { ydoc, deps } = setup(p(t('one')), p(t('two apples')), p(t('three')));
+        const root = rootFromYDoc(ydoc);
+        const [first, third] = [root.child(0), root.child(2)];
+
+        const result = await replaceInNote('n1', 'apples', 'pears', false, false, deps);
+
+        expect(result).toEqual({
+            status: 'changed',
+            revision: await revisionNow(ydoc),
+            blocks: 1,
+            replaced: 1,
+        });
+        expect(markdownOf(ydoc)).toBe('one\n\ntwo pears\n\nthree\n');
+        const now = rootFromYDoc(ydoc);
+        expect(now.child(0).eq(first)).toBe(true);
+        expect(now.child(2).eq(third)).toBe(true);
+    });
+
+    it('says when the passage is not in the note, and writes nothing', async () => {
+        const { ydoc, deps } = setup(p(t('one')));
+        expect(await replaceInNote('n1', 'two', 'x', false, false, deps)).toEqual({
+            status: 'not_found',
+        });
+        expect(markdownOf(ydoc)).toBe('one\n');
+    });
+
+    it('refuses a passage that appears more than once unless told to replace all', async () => {
+        const { ydoc, deps } = setup(p(t('cat and cat')), p(t('a cat')));
+        expect(await replaceInNote('n1', 'cat', 'dog', false, false, deps)).toEqual({
+            status: 'ambiguous',
+            count: 3,
+        });
+        expect(markdownOf(ydoc)).toBe('cat and cat\n\na cat\n');
+
+        const all = await replaceInNote('n1', 'cat', 'dog', true, false, deps);
+        expect(all).toMatchObject({ status: 'changed', replaced: 3, blocks: 2 });
+        expect(markdownOf(ydoc)).toBe('dog and dog\n\na dog\n');
+    });
+
+    it('deletes a passage when the replacement is empty', async () => {
+        const { ydoc, deps } = setup(p(t('one')), p(t('two')), p(t('three')));
+        await replaceInNote('n1', 'two\n\n', '', false, false, deps);
+        expect(markdownOf(ydoc)).toBe('one\n\nthree\n');
+    });
+
+    it('changes a passage that runs across two blocks', async () => {
+        const { ydoc, deps } = setup(p(t('one')), p(t('two')), p(t('three')));
+        const result = await replaceInNote('n1', 'one\n\ntwo', 'both', false, false, deps);
+        expect(result).toMatchObject({ status: 'changed', replaced: 1 });
+        expect(markdownOf(ydoc)).toBe('both\n\nthree\n');
+    });
+
+    it('takes the replacement as it is, even with characters replace would read', async () => {
+        const { ydoc, deps } = setup(p(t('price: x')));
+        await replaceInNote('n1', 'x', '$& $1', false, false, deps);
+        expect(markdownOf(ydoc)).toBe('price: $& $1\n');
+    });
+
+    it('says when the replacement is what is already there', async () => {
+        const { ydoc, deps } = setup(p(t('one')));
+        const result = await replaceInNote('n1', 'one', 'one', false, false, deps);
+        expect(result).toEqual({
+            status: 'unchanged',
+            revision: await revisionNow(ydoc),
+            replaced: 1,
+        });
+    });
+
+    it('refuses to change a block Markdown cannot carry unless told it may', async () => {
+        const sized = image({ src: `oyot-attachment://${HASH}`, alt: `oyot:${HASH}`, width: 320 });
+        const { ydoc, deps } = setup(p(t('a')), sized);
+        const alt = `](oyot-attachment://${HASH})`;
+
+        const refused = await replaceInNote('n1', alt, `A cat${alt}`, false, false, deps);
+        expect(refused).toMatchObject({
+            status: 'lossy',
+            lossy: [{ index: 1, losses: ["an image's size"] }],
+        });
+        expect(rootFromYDoc(ydoc).child(1).attrs.width).toBe(320);
+
+        const accepted = await replaceInNote('n1', alt, `A cat${alt}`, false, true, deps);
+        expect(accepted.status).toBe('changed');
+        expect(rootFromYDoc(ydoc).child(1).attrs.alt).toBe('A cat');
+    });
+
+    it('edits a note too long to rewrite whole', async () => {
+        const long = 'x'.repeat(MAX_EDITABLE_BYTES + 1);
+        const { ydoc, deps } = setup(p(t('the sentence')), p(t(long)));
+        const result = await replaceInNote('n1', 'the sentence', 'a sentence', false, false, deps);
+        expect(result).toMatchObject({ status: 'changed', blocks: 1 });
+        expect(markdownOf(ydoc).startsWith('a sentence\n\n')).toBe(true);
     });
 });
 
