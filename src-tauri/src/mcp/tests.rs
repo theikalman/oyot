@@ -1929,30 +1929,10 @@ async fn every_tool_has_a_title_and_reaches_only_the_users_notes() {
         let name = tool["name"].as_str().unwrap();
         assert_eq!(tool["annotations"]["openWorldHint"], false, "{name}");
     }
-    // Titles and schemas are checked for the tools that had them when they
-    // were added, so a tool added later does not break this.
-    for name in [
-        "search_notes",
-        "list_notes",
-        "read_note",
-        "get_journal",
-        "list_todos",
-        "list_tags",
-        "notes_with_tag",
-        "get_backlinks",
-        "read_attachment",
-        "create_note",
-        "create_note_from_html",
-        "edit_note",
-        "append_to_note",
-        "append_to_journal",
-        "rename_note",
-        "toggle_todo",
-    ] {
-        let tool = tools
-            .iter()
-            .find(|t| t["name"] == name)
-            .unwrap_or_else(|| panic!("{name} is not listed"));
+    // Each tool has a title and, unless it can send an image, a schema. A
+    // tool added later fails here until it has both.
+    for tool in &tools {
+        let name = tool["name"].as_str().unwrap();
         assert!(
             tool["title"].as_str().is_some_and(|t| !t.is_empty()),
             "{name}"
@@ -1965,7 +1945,24 @@ async fn every_tool_has_a_title_and_reaches_only_the_users_notes() {
 
 #[tokio::test]
 async fn what_a_read_tool_returns_fits_its_schema() {
-    let (mut client, _) = connected(Access::ReadOnly).await;
+    let s = setup(Access::ReadOnly);
+    with_planned_tasks(&s);
+    s.page.answer(
+        "readNote",
+        json!({ "markdown": "a day\n", "revision": "rev-1", "images": [] }),
+    );
+    s.page.answer(
+        "outline",
+        json!({
+            "revision": "rev-1",
+            "bytes": 900,
+            "opening": null,
+            "headings": [
+                { "level": 1, "text": "Trip", "occurrence": 1, "open_tasks": 2, "bytes": 800 }
+            ]
+        }),
+    );
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
     let tools = defined(&mut client).await;
     let calls = [
         ("search_notes", json!({ "query": "river" })),
@@ -1976,6 +1973,16 @@ async fn what_a_read_tool_returns_fits_its_schema() {
         ("list_tags", json!({})),
         ("notes_with_tag", json!({ "tag": "travel" })),
         ("get_backlinks", json!({ "id": "n1" })),
+        (
+            "get_journals",
+            json!({ "from": "2026-12-13", "to": "2026-12-16" }),
+        ),
+        (
+            "get_journals",
+            json!({ "from": "2026-12-01", "to": "2026-12-02" }),
+        ),
+        ("get_outline", json!({ "id": "n1" })),
+        ("read_notes", json!({ "ids": ["n1", "n2", "nope"] })),
     ];
     for (tool, args) in calls {
         let result = client.call(tool, args).await;
@@ -2022,10 +2029,18 @@ async fn what_a_write_tool_returns_fits_its_schema() {
     s.page
         .answer("renameNote", json!({ "title": "Kyoto, again" }));
     s.page.answer("toggleTodo", json!({ "status": "changed" }));
+    s.page.answer(
+        "replaceInNote",
+        json!({ "status": "changed", "revision": "rev-2", "blocks": 1, "replaced": 2 }),
+    );
     let (mut client, _) = connected_to(s.ctx.clone()).await;
     let tools = defined(&mut client).await;
 
     let calls = [
+        (
+            "replace_in_note",
+            json!({ "id": "n1", "old_text": "a", "new_text": "b" }),
+        ),
         ("create_note", json!({ "title": "Ideas" })),
         (
             "create_note_from_html",
