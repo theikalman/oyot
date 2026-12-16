@@ -58,6 +58,7 @@ picked what we picked. Each record is numbered and immutable once accepted
 | [0045](0045-let-mcp-clients-save-html-pages-as-notes.md)                    | Let MCP clients save HTML pages as notes                                             | Proposed                                                                         |
 | [0046](0046-attach-emails-to-notes.md)                                      | Attach emails to notes                                                               | Proposed                                                                         |
 | [0047](0047-read-a-note-beside-the-notes-list-on-a-tablet.md)               | Read a note beside the notes list on a tablet                                        | Proposed                                                                         |
+| [0048](0048-make-the-mcp-server-easier-for-agents.md)                       | Make the MCP server easier for agents                                                | Proposed                                                                         |
 
 ## Format
 
