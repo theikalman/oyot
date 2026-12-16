@@ -23,7 +23,7 @@ Status is one of: Not started, In progress, PR open, Merged, Dropped.
 | A    | `replace_in_note`: change a passage by exact match            | `feat/mcp-replace-in-note`      | [#121](https://github.com/theikalman/oyot/pull/121) | PR open     |
 | B    | Search that handles natural-language queries                  | `feat/mcp-search-any-word`      | [#116](https://github.com/theikalman/oyot/pull/116) | PR open     |
 | C    | Ordering and date filters for `list_notes` and `list_todos`   | `feat/mcp-list-dates`           | [#118](https://github.com/theikalman/oyot/pull/118) | PR open     |
-| D    | Journals: `get_journals` for a range, `get_journal` today     | `feat/mcp-journal-range`        |                                                     | In progress |
+| D    | Journals: `get_journals` for a range, `get_journal` today     | `feat/mcp-journal-range`        | [#122](https://github.com/theikalman/oyot/pull/122) | PR open     |
 | E    | `read_note` says a note's tags, links, backlinks and pin      | `feat/mcp-read-note-metadata`   | [#114](https://github.com/theikalman/oyot/pull/114) | PR open     |
 | F    | Sections: `get_outline`, read and append by heading           | `feat/mcp-sections`             |                                                     | In progress |
 | G    | Notes and journals as MCP resources                           | `feat/mcp-resources`            | [#120](https://github.com/theikalman/oyot/pull/120) | PR open     |
