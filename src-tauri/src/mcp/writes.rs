@@ -445,6 +445,7 @@ async fn append_to_journal(ctx: &Arc<Context>, args: &Args) -> Result<Answer, St
         })
         .await?
     };
+    let created = found.is_none();
     let id = match found {
         Some(id) => id,
         // Made by the page, as the calendar makes one, so the sidebar
@@ -460,7 +461,18 @@ async fn append_to_journal(ctx: &Arc<Context>, args: &Args) -> Result<Answer, St
                 .to_string()
         }
     };
-    append(ctx, id, markdown).await
+    let mut answer = append(ctx, id, markdown).await?;
+    answer.data["created"] = json!(created);
+    if created {
+        // Say so, as the assistant may have assumed the day already had one.
+        answer.text = if answer.data["status"] == "changed" {
+            let revision = answer.data["revision"].as_str().unwrap_or_default();
+            format!("Made the journal for {date} and added to it. Revision: {revision}\n")
+        } else {
+            format!("Made the journal for {date}. There was nothing to add.\n")
+        };
+    }
+    Ok(answer)
 }
 
 #[derive(Deserialize)]
