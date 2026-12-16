@@ -245,6 +245,7 @@ async fn read_only_lists_the_tools_that_read() {
             "list_notes",
             "read_note",
             "get_journal",
+            "get_journals",
             "list_todos",
             "list_tags",
             "notes_with_tag",
@@ -669,7 +670,7 @@ async fn the_socket_serves_clients_and_changing_the_setting_ends_their_sessions(
     let stream = tokio::net::UnixStream::connect(&path).await.unwrap();
     let (mut client, info) = Client::start(stream).await;
     assert_eq!(info["result"]["serverInfo"]["name"], "oyot");
-    assert_eq!(client.tools().await.len(), 9);
+    assert_eq!(client.tools().await.len(), 10);
     assert_eq!(listener.connected(), 1);
 
     listener.drop_sessions();
@@ -883,6 +884,119 @@ async fn a_journal_is_found_by_its_day() {
         .call("get_journal", json!({ "date": "yesterday" }))
         .await;
     assert_eq!(text(&bad), "date must be a day, as YYYY-MM-DD.");
+}
+
+fn add_journal(s: &Setup, day: &str) {
+    let id = super::notes::journal_id(day).unwrap();
+    s.ctx
+        .db
+        .lock()
+        .execute(
+            "INSERT INTO documents (id, type, title, created_at, updated_at) VALUES (?1, 'journal', ?2, 1, 1)",
+            params![id, day],
+        )
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_journal_is_today_s_when_no_day_is_given() {
+    let s = setup(Access::ReadOnly);
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+
+    let none = client.call("get_journal", json!({})).await;
+    assert_eq!(none["isError"], false);
+    assert_eq!(
+        text(&none),
+        format!("There is no journal for {today} (today).\n")
+    );
+    assert_eq!(none["structuredContent"]["date"], today);
+
+    add_journal(&s, &today);
+    s.page.answer(
+        "readNote",
+        json!({ "markdown": "today\n", "revision": "r", "images": [] }),
+    );
+    let found = client.call("get_journal", json!({})).await;
+    assert_eq!(found["structuredContent"]["date"], today);
+    assert_eq!(found["structuredContent"]["markdown"], "today\n");
+}
+
+#[tokio::test]
+async fn a_range_of_journals_is_read_with_its_gaps_named() {
+    let s = setup(Access::ReadOnly);
+    add_journal(&s, "2026-10-21");
+    s.page.answer(
+        "readNote",
+        json!({ "markdown": "wrote the plan\n", "revision": "r", "images": [] }),
+    );
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+
+    let result = client
+        .call(
+            "get_journals",
+            json!({ "from": "2026-10-19", "to": "2026-10-22" }),
+        )
+        .await;
+    assert_eq!(result["isError"], false);
+    let data = &result["structuredContent"];
+    assert_eq!(data["journals"][0]["date"], "2026-10-20");
+    assert_eq!(data["journals"][0]["id"], "20 Oct 2026");
+    assert_eq!(data["journals"][1]["date"], "2026-10-21");
+    assert_eq!(data["missing"], json!(["2026-10-19", "2026-10-22"]));
+    let shown = text(&result);
+    assert!(shown.contains("=== 2026-10-20 (id: 20 Oct 2026, revision: r) ==="));
+    assert!(shown.contains("No journal for: 2026-10-19, 2026-10-22."));
+}
+
+#[tokio::test]
+async fn a_range_of_journals_has_limits() {
+    let s = setup(Access::ReadOnly);
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+
+    let long = client
+        .call(
+            "get_journals",
+            json!({ "from": "2026-01-01", "to": "2026-02-01" }),
+        )
+        .await;
+    assert_eq!(long["isError"], true);
+    assert!(text(&long).contains("32 days; at most 31"));
+
+    let backwards = client
+        .call(
+            "get_journals",
+            json!({ "from": "2026-10-22", "to": "2026-10-20" }),
+        )
+        .await;
+    assert_eq!(backwards["isError"], true);
+    assert!(text(&backwards).contains("is after to"));
+    assert!(s.page.methods().is_empty());
+}
+
+#[tokio::test]
+async fn journals_share_one_budget_and_the_rest_are_left_out() {
+    let s = setup(Access::ReadOnly);
+    add_journal(&s, "2026-10-21");
+    add_journal(&s, "2026-10-22");
+    s.page.answer(
+        "readNote",
+        json!({ "markdown": "a".repeat(150_000), "revision": "r", "images": [] }),
+    );
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+
+    let result = client
+        .call(
+            "get_journals",
+            json!({ "from": "2026-10-20", "to": "2026-10-22" }),
+        )
+        .await;
+    let data = &result["structuredContent"];
+    assert_eq!(data["journals"].as_array().unwrap().len(), 2);
+    assert_eq!(data["journals"][0]["truncated"], false);
+    assert_eq!(data["journals"][1]["truncated"], true);
+    assert_eq!(data["left_out"], json!(["2026-10-22"]));
+    assert!(text(&result).contains("Read them with get_journal."));
 }
 
 #[tokio::test]

@@ -773,7 +773,7 @@ mod tests {
     fn off_lists_nothing_and_read_only_lists_only_tools_that_read() {
         assert!(list(Access::Off).is_empty());
         let tools = list(Access::ReadOnly);
-        assert_eq!(tools.len(), 9);
+        assert_eq!(tools.len(), 10);
         for tool in tools {
             let hint = tool.annotations.as_ref().and_then(|a| a.read_only_hint);
             assert_eq!(hint, Some(true), "{}", tool.name);
