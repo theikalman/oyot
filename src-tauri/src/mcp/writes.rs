@@ -39,7 +39,7 @@ pub fn handles(name: &str) -> bool {
 pub fn tools() -> Vec<Tool> {
     let markdown = json!({
         "type": "string",
-        "description": "Markdown, written as read_note writes it."
+        "description": "Markdown, as read_note writes it."
     });
     vec![
         write_tool(
@@ -175,9 +175,8 @@ pub fn tools() -> Vec<Tool> {
         ),
         write_tool(
             "toggle_todo",
-            "Tick or untick one task, named as list_todos names it: the note's id, the task's \
-             ordinal, and its text, which is checked so a task that moved is not changed by \
-             mistake.",
+            "Tick or untick one task, named as list_todos names it: note id, ordinal and text \
+             (checked, so a task that moved is not changed by mistake).",
             json!({
                 "type": "object",
                 "properties": {

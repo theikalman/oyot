@@ -24,10 +24,13 @@ devices and sync between them. This session began on {day} ({weekday}), \
 UTC{offset}: take that as today, as of then. Search before listing. A note's \
 id is what other tools take. Journals are one per day, titled YYYY-MM-DD, \
 with ids like {id}: read_note takes that id, and get_journal takes the date. \
-Read a note before editing it: edit_note needs the revision read_note gave. \
-With write access, use toggle_todo to tick a task (todos are numbered by \
-their ordinal within their note), and append_to_note or append_to_journal to \
-add. Tags are written #name, and links to notes are oyot://note/<id>. Notes \
+To read several notes at once use read_notes, and for a range of days \
+get_journals. For a long note, get_outline first, then read_note with \
+heading. list_todos with to gives the open or done tasks up to a day. With \
+write access, use replace_in_note to change a passage, and edit_note only to \
+rewrite a note whole: it needs the revision read_note gave. Use toggle_todo \
+to tick a task (todos are numbered by their ordinal within their note), and \
+append_to_note (under_heading for a section) or append_to_journal to add. Tags are written #name, and links to notes are oyot://note/<id>. Notes \
 can't be deleted through these tools: tell the user which to delete. If no \
 tools are listed, the user has not turned on access for AI assistants in \
 Oyot's settings.",

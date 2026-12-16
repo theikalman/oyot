@@ -113,8 +113,9 @@ fn day(args: &Map<String, Value>, name: &str, fallback: NaiveDate) -> Result<Nai
 fn daily_review(date: NaiveDate) -> String {
     format!(
         "Review my notes for {date}. Read the journal for that day with \
-get_journal, and list my open tasks with list_todos. Then summarize what I \
-wrote and what is still open, and suggest what to do next. Change nothing."
+get_journal, and list my open tasks up to then with \
+list_todos(checked: false, to: {date}). Then summarize what I wrote and what \
+is still open, and suggest what to do next. Change nothing."
     )
 }
 
@@ -124,21 +125,22 @@ fn weekly_review(week_of: NaiveDate) -> String {
         .map(|n| (monday + Duration::days(n)).to_string())
         .collect();
     format!(
-        "Review my week, {first} to {last}. Read the journal for each of \
-these days with get_journal, one day at a time, skipping days that have \
-none: {days}. List my open tasks with list_todos. Then summarize what I got \
-done, what is still open, and what keeps coming back. Change nothing.",
+        "Review my week, {first} to {last}. Read its journals with one \
+get_journals call (from: {first}, to: {last}); days with none are \
+listed as missing. List my open tasks with list_todos(checked: false, to: {last}). \
+Then summarize what I got done, what is still open, and what keeps coming \
+back. Change nothing.",
         first = days[0],
         last = days[6],
-        days = days.join(", "),
     )
 }
 
 fn find_notes(topic: &str) -> String {
     format!(
         "Find my notes about: {topic}\n\nSearch with search_notes, read the \
-best matches with read_note, and answer from what they say. Link each note \
-you used as oyot://note/<id>. If nothing matches, say so. Change nothing."
+best matches together with read_notes, and answer from what they say. Link \
+each note you used as oyot://note/<id>. If nothing matches, say so. Change \
+nothing."
     )
 }
 

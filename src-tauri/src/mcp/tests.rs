@@ -2517,8 +2517,28 @@ async fn the_instructions_carry_todays_date_and_how_journals_are_named() {
     assert!(instructions.contains("YYYY-MM-DD"));
     assert!(instructions.contains(&today.format("%-d %b %Y").to_string()));
     assert!(instructions.contains("oyot://note/<id>"));
-    assert!(instructions.len() < 1_400, "{}", instructions.len());
+    assert!(instructions.len() < 1_500, "{}", instructions.len());
     assert!(!instructions.contains('\u{2014}'));
+}
+
+#[tokio::test]
+async fn the_instructions_point_to_the_tools_that_save_work_at_every_access_level() {
+    for access in [Access::ReadOnly, Access::ReadWrite] {
+        let (_client, info) = connected(access).await;
+        let instructions = info["result"]["instructions"].as_str().unwrap();
+        for name in [
+            "read_notes",
+            "get_journals",
+            "get_outline",
+            "list_todos",
+            "replace_in_note",
+            "edit_note",
+        ] {
+            assert!(instructions.contains(name), "{name}");
+        }
+        // What needs write access says so.
+        assert!(instructions.contains("With write access, use replace_in_note"));
+    }
 }
 
 #[tokio::test]
@@ -2547,19 +2567,22 @@ async fn a_prompt_names_its_steps_and_tools() {
     assert_eq!(reply["result"]["messages"][0]["role"], "user");
     let body = prompt_text(&reply);
     assert!(body.contains("2026-10-20") && body.contains("get_journal"));
+    assert!(body.contains("list_todos(checked: false, to: 2026-10-20)"));
 
     // A week starts on its Monday: 2026-10-20 is a Tuesday.
     let reply = client
         .prompt("weekly_review", json!({ "week_of": "2026-10-20" }))
         .await;
     let body = prompt_text(&reply);
-    assert!(body.contains("2026-10-19 to 2026-10-25") && body.contains("get_journal"));
+    assert!(body.contains("2026-10-19 to 2026-10-25") && body.contains("get_journals"));
+    assert!(body.contains("from: 2026-10-19, to: 2026-10-25"));
+    assert!(body.contains("list_todos(checked: false, to: 2026-10-25)"));
 
     let reply = client
         .prompt("find_notes", json!({ "topic": "Kyoto" }))
         .await;
     let body = prompt_text(&reply);
-    assert!(body.contains("Kyoto") && body.contains("search_notes") && body.contains("read_note"));
+    assert!(body.contains("Kyoto") && body.contains("search_notes") && body.contains("read_notes"));
 
     let reply = client.prompt("capture", json!({ "text": "buy tea" })).await;
     let body = prompt_text(&reply);
@@ -2637,4 +2660,19 @@ async fn a_section_says_its_notes_tags_pin_links_and_backlinks() {
         .await;
     assert!(text(&result).contains("Linked from 1 (see get_backlinks)\n"));
     assert_eq!(result["structuredContent"]["backlinks"], 1);
+}
+
+#[tokio::test]
+async fn the_tool_list_stays_within_its_size_budget() {
+    // Every description is sent with every session, and Claude Desktop on
+    // Windows is reported to drop large tools/list answers. A new tool or a
+    // longer description has to fit, or trim something that repeats itself.
+    // About 10 percent above what each was once every tool had its output
+    // schema: 12,761 and 20,275 bytes.
+    for (access, budget) in [(Access::ReadOnly, 14_000), (Access::ReadWrite, 22_300)] {
+        let (mut client, _) = connected(access).await;
+        let response = client.request("tools/list", json!({})).await;
+        let size = serde_json::to_string(&response["result"]).unwrap().len();
+        assert!(size <= budget, "{access:?}: {size} bytes, over {budget}");
+    }
 }
