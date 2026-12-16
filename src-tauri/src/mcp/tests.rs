@@ -388,12 +388,20 @@ async fn search_can_be_narrowed_to_a_tag() {
 }
 
 #[tokio::test]
-async fn notes_are_listed_newest_first_a_page_at_a_time() {
-    let (mut client, _) = connected(Access::ReadOnly).await;
+async fn notes_are_listed_by_last_change_a_page_at_a_time() {
+    let setup = setup(Access::ReadOnly);
+    // The older note was changed last, so it leads by default.
+    setup
+        .ctx
+        .db
+        .lock()
+        .execute("UPDATE documents SET updated_at = 5000 WHERE id = 'n1'", [])
+        .unwrap();
+    let (mut client, _) = connected_to(setup.ctx.clone()).await;
     let first = client
         .call("list_notes", json!({ "type": "note", "limit": 1 }))
         .await;
-    assert_eq!(first["structuredContent"]["notes"][0]["id"], "n2");
+    assert_eq!(first["structuredContent"]["notes"][0]["id"], "n1");
     assert_eq!(first["structuredContent"]["total"], 2);
     assert_eq!(first["structuredContent"]["next_offset"], 1);
     assert!(text(&first).contains("Pass offset 1 for more."));
@@ -404,8 +412,81 @@ async fn notes_are_listed_newest_first_a_page_at_a_time() {
             json!({ "type": "note", "limit": 1, "offset": 1 }),
         )
         .await;
-    assert_eq!(second["structuredContent"]["notes"][0]["id"], "n1");
+    assert_eq!(second["structuredContent"]["notes"][0]["id"], "n2");
     assert_eq!(second["structuredContent"]["next_offset"], Value::Null);
+
+    let created = client
+        .call("list_notes", json!({ "type": "note", "sort": "created" }))
+        .await;
+    assert_eq!(created["structuredContent"]["notes"][0]["id"], "n2");
+
+    let bad = client.call("list_notes", json!({ "sort": "name" })).await;
+    assert_eq!(bad["isError"], true);
+}
+
+fn ids(result: &Value) -> Vec<String> {
+    result["structuredContent"]["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn notes_are_filtered_by_the_day_they_changed() {
+    let setup = setup(Access::ReadOnly);
+    // Local days, built with the parser the tool uses.
+    let local = |day: &str, end: bool| super::tools::day_bound(day, end).unwrap();
+    {
+        let db = setup.ctx.db.lock();
+        for (id, ms) in [
+            ("n1", local("2026-12-14", false)),
+            ("n2", local("2026-12-16", true)),
+        ] {
+            db.execute(
+                "UPDATE documents SET updated_at = ?1 WHERE id = ?2",
+                params![ms, id],
+            )
+            .unwrap();
+        }
+    }
+    let (mut client, _) = connected_to(setup.ctx.clone()).await;
+    let after = client
+        .call(
+            "list_notes",
+            json!({ "type": "note", "updated_after": "2026-12-15" }),
+        )
+        .await;
+    assert_eq!(ids(&after), ["n2"]);
+    let before = client
+        .call(
+            "list_notes",
+            json!({ "type": "note", "updated_before": "2026-12-14" }),
+        )
+        .await;
+    assert_eq!(ids(&before), ["n1"]);
+    let both = client
+        .call(
+            "list_notes",
+            json!({ "type": "note", "updated_after": "2026-12-14", "updated_before": "2026-12-16" }),
+        )
+        .await;
+    assert_eq!(ids(&both), ["n2", "n1"]);
+    let time = client
+        .call(
+            "list_notes",
+            json!({ "type": "note", "updated_after": "2030-01-01T00:00:00Z" }),
+        )
+        .await;
+    assert!(ids(&time).is_empty());
+
+    let bad = client
+        .call("list_notes", json!({ "updated_after": "last week" }))
+        .await;
+    assert_eq!(bad["isError"], true);
+    assert!(text(&bad).contains("updated_after"));
+    assert!(text(&bad).contains("YYYY-MM-DD"));
 }
 
 #[tokio::test]
@@ -421,6 +502,123 @@ async fn todos_carry_what_toggle_todo_will_need() {
     );
     assert!(text(&open)
         .contains("## Packing (id n2)\n- [ ] charger (ordinal 1)\n  - [ ] adapter (ordinal 2)\n"));
+}
+
+/// Journals on three days, with tags in a task's text and on a journal.
+fn with_planned_tasks(setup: &Setup) {
+    let db = setup.ctx.db.lock();
+    for day in ["2026-12-14", "2026-12-16", "2026-12-18"] {
+        db.execute(
+            "INSERT INTO documents (id, type, title, created_at, updated_at) VALUES (?1, 'journal', ?1, 1, 1)",
+            params![day],
+        )
+        .unwrap();
+    }
+    db.execute_batch(
+        "INSERT INTO document_todos (document_id, ordinal, text, checked, depth) VALUES
+             ('2026-12-14', 0, 'old chore #travel', 0, 0), ('2026-12-14', 1, 'old done', 1, 0),
+             ('2026-12-16', 0, 'today chore', 0, 0),
+             ('2026-12-18', 0, 'later chore', 0, 0),
+             ('n1', 0, 'book trains', 0, 0);
+         INSERT INTO document_tags (document_id, name) VALUES ('2026-12-16', 'travel');",
+    )
+    .unwrap();
+}
+
+fn todo_texts(result: &Value) -> Vec<String> {
+    result["structuredContent"]["todos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["text"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn open_tasks_up_to_a_day_are_one_call() {
+    let setup = setup(Access::ReadOnly);
+    with_planned_tasks(&setup);
+    let (mut client, _) = connected_to(setup.ctx.clone()).await;
+    let due = client
+        .call(
+            "list_todos",
+            json!({ "checked": false, "to": "2026-12-16" }),
+        )
+        .await;
+    assert_eq!(todo_texts(&due), ["today chore", "old chore #travel"]);
+
+    let range = client
+        .call(
+            "list_todos",
+            json!({ "from": "2026-12-15", "to": "2026-12-18" }),
+        )
+        .await;
+    assert_eq!(todo_texts(&range), ["later chore", "today chore"]);
+
+    let from = client
+        .call("list_todos", json!({ "from": "2026-12-18" }))
+        .await;
+    assert_eq!(todo_texts(&from), ["later chore"]);
+
+    let bad = client.call("list_todos", json!({ "to": "today" })).await;
+    assert_eq!(bad["isError"], true);
+    assert!(text(&bad).contains("YYYY-MM-DD"));
+}
+
+#[tokio::test]
+async fn tasks_are_picked_by_type() {
+    let setup = setup(Access::ReadOnly);
+    with_planned_tasks(&setup);
+    let (mut client, _) = connected_to(setup.ctx.clone()).await;
+    let notes = client
+        .call("list_todos", json!({ "type": "note", "checked": false }))
+        .await;
+    assert_eq!(todo_texts(&notes), ["charger", "adapter", "book trains"]);
+    let journals = client
+        .call("list_todos", json!({ "type": "journal", "checked": true }))
+        .await;
+    assert_eq!(todo_texts(&journals), ["old done"]);
+}
+
+#[tokio::test]
+async fn a_tag_picks_tasks_that_name_it_and_tasks_in_notes_that_carry_it() {
+    let setup = setup(Access::ReadOnly);
+    with_planned_tasks(&setup);
+    let (mut client, _) = connected_to(setup.ctx.clone()).await;
+    // n1 and n2 carry travel, so all their tasks match. The journal on the
+    // 16th carries it too, but that says nothing of its tasks: only the
+    // task on the 14th names it.
+    let tagged = client.call("list_todos", json!({ "tag": "#Travel" })).await;
+    let texts = todo_texts(&tagged);
+    assert_eq!(texts.len(), 5, "{texts:?}");
+    assert!(texts.contains(&"old chore #travel".to_string()));
+    assert!(texts.contains(&"book trains".to_string()));
+    assert!(texts.contains(&"passport".to_string()));
+    assert!(!texts.contains(&"today chore".to_string()));
+
+    let empty = client.call("list_todos", json!({ "tag": " # " })).await;
+    assert_eq!(empty["isError"], true);
+}
+
+#[tokio::test]
+async fn tasks_are_listed_a_page_at_a_time() {
+    let setup = setup(Access::ReadOnly);
+    with_planned_tasks(&setup);
+    let (mut client, _) = connected_to(setup.ctx.clone()).await;
+    let first = client
+        .call("list_todos", json!({ "type": "journal", "limit": 2 }))
+        .await;
+    assert_eq!(first["structuredContent"]["total"], 4);
+    assert_eq!(first["structuredContent"]["next_offset"], 2);
+    assert!(text(&first).contains("2 of 4 shown. Pass offset 2 for more."));
+    let rest = client
+        .call(
+            "list_todos",
+            json!({ "type": "journal", "limit": 2, "offset": 2 }),
+        )
+        .await;
+    assert_eq!(todo_texts(&rest).len(), 2);
+    assert_eq!(rest["structuredContent"]["next_offset"], Value::Null);
 }
 
 #[tokio::test]
