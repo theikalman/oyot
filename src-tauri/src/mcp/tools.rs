@@ -105,6 +105,8 @@ fn index_tools() -> Vec<Tool> {
                     "query": { "type": "string", "description": "Words to find." },
                     "type": kind,
                     "tag": { "type": "string", "description": "Only notes carrying this tag, with or without its #." },
+                    "updated_after": { "type": "string", "description": "Only notes changed on or after this day (YYYY-MM-DD, your local day) or RFC 3339 time." },
+                    "updated_before": { "type": "string", "description": "Only notes changed on or before this day (YYYY-MM-DD, your local day) or RFC 3339 time." },
                     "limit": { "type": "integer", "minimum": 1, "maximum": SEARCH_MAX, "default": SEARCH_DEFAULT }
                 },
                 "required": ["query"]
@@ -266,8 +268,26 @@ fn search_notes(db: &Connection, args: &Args) -> Result<Answer, String> {
         },
         None => None,
     };
+    let after = args.day("updated_after", false)?;
+    let before = args.day("updated_before", true)?;
+    if let (Some(a), Some(b)) = (after, before) {
+        if a > b {
+            return Err(format!(
+                "updated_after ({}) is after updated_before ({}). Give the earlier day as updated_after.",
+                day(a),
+                day(b)
+            ));
+        }
+    }
     let limit = args.count("limit", SEARCH_DEFAULT, 1, SEARCH_MAX)?;
-    let (hits, matched) = run_agent_search(db, query, kind, tag.as_deref(), limit as usize)?;
+    let (hits, matched) = run_agent_search(
+        db,
+        query,
+        kind,
+        tag.as_deref(),
+        (after, before),
+        limit as usize,
+    )?;
     let matched_name = match matched {
         Matched::All => "all",
         Matched::Any => "any",

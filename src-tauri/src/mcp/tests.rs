@@ -390,6 +390,150 @@ async fn search_can_be_narrowed_to_a_tag() {
     assert_eq!(blank["isError"], true);
 }
 
+fn hit_ids(result: &Value) -> Vec<String> {
+    result["structuredContent"]["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_search_can_be_limited_to_the_days_notes_changed() {
+    let setup = setup(Access::ReadOnly);
+    let local = |day: &str, end: bool| super::tools::day_bound(day, end).unwrap();
+    {
+        let db = setup.ctx.db.lock();
+        for (id, ms) in [
+            ("n1", local("2026-12-14", false)),
+            ("n2", local("2026-12-16", true)),
+        ] {
+            db.execute(
+                "UPDATE documents SET updated_at = ?1 WHERE id = ?2",
+                params![ms, id],
+            )
+            .unwrap();
+        }
+    }
+    let (mut client, _) = connected_to(setup.ctx.clone()).await;
+    let search = |extra: Value| {
+        let mut args = json!({ "query": "trip", "type": "note" });
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        args
+    };
+    let all = client.call("search_notes", search(json!({}))).await;
+    assert_eq!(hit_ids(&all), ["n1", "n2"]);
+    let after = client
+        .call(
+            "search_notes",
+            search(json!({ "updated_after": "2026-12-15" })),
+        )
+        .await;
+    assert_eq!(hit_ids(&after), ["n2"]);
+    let before = client
+        .call(
+            "search_notes",
+            search(json!({ "updated_before": "2026-12-14" })),
+        )
+        .await;
+    assert_eq!(hit_ids(&before), ["n1"]);
+    let day = client
+        .call(
+            "search_notes",
+            search(json!({ "updated_after": "2026-12-16", "updated_before": "2026-12-16" })),
+        )
+        .await;
+    assert_eq!(hit_ids(&day), ["n2"]);
+
+    let bad = client
+        .call(
+            "search_notes",
+            search(json!({ "updated_before": "last week" })),
+        )
+        .await;
+    assert_eq!(bad["isError"], true);
+    assert!(text(&bad).contains("updated_before"));
+
+    let backwards = client
+        .call(
+            "search_notes",
+            search(json!({ "updated_after": "2026-12-16", "updated_before": "2026-12-14" })),
+        )
+        .await;
+    assert_eq!(backwards["isError"], true);
+    assert!(text(&backwards).contains(
+        "updated_after (2026-12-16) is after updated_before (2026-12-14). \
+         Give the earlier day as updated_after."
+    ));
+}
+
+#[tokio::test]
+async fn the_dates_hold_for_the_fallback_to_any_word() {
+    let ctx = with_courses_note(Access::ReadOnly);
+    {
+        let db = ctx.db.lock();
+        db.execute(
+            "UPDATE documents SET updated_at = ?1 WHERE id = 'c1'",
+            params![super::tools::day_bound("2026-12-10", false).unwrap()],
+        )
+        .unwrap();
+    }
+    let (mut client, _) = connected_to(ctx).await;
+    let query = "online courses I want to take";
+    let outside = client
+        .call(
+            "search_notes",
+            json!({ "query": query, "updated_after": "2026-12-15" }),
+        )
+        .await;
+    assert_eq!(outside["structuredContent"]["results"], json!([]));
+    let inside = client
+        .call(
+            "search_notes",
+            json!({ "query": query, "updated_before": "2026-12-10" }),
+        )
+        .await;
+    assert_eq!(hit_ids(&inside), ["c1"]);
+    assert_eq!(inside["structuredContent"]["matched"], "any");
+}
+
+#[tokio::test]
+async fn the_dates_hold_for_a_note_found_by_its_email() {
+    let s = setup(Access::ReadOnly);
+    with_emails(&s);
+    crate::commands::email::index_email_text(&s.ctx.db.lock(), MAIL, EMAIL).unwrap();
+    s.ctx
+        .db
+        .lock()
+        .execute(
+            "UPDATE documents SET updated_at = ?1 WHERE id = 'n1'",
+            params![super::tools::day_bound("2026-12-10", false).unwrap()],
+        )
+        .unwrap();
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+    let outside = client
+        .call(
+            "search_notes",
+            json!({ "query": "Revenue", "updated_after": "2026-12-11" }),
+        )
+        .await;
+    assert!(hit_ids(&outside).is_empty(), "{outside}");
+    let inside = client
+        .call(
+            "search_notes",
+            json!({ "query": "Revenue", "updated_after": "2026-12-10" }),
+        )
+        .await;
+    assert_eq!(hit_ids(&inside), ["n1"], "{inside}");
+    assert_eq!(
+        inside["structuredContent"]["results"][0]["in_email"],
+        "Quarterly report"
+    );
+}
+
 #[tokio::test]
 async fn notes_are_listed_by_last_change_a_page_at_a_time() {
     let setup = setup(Access::ReadOnly);
