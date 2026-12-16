@@ -31,7 +31,7 @@ Status is one of: Not started, In progress, PR open, Merged, Dropped.
 | I    | Tool metadata: output schemas, titles, hints, text/data agree | `feat/mcp-tool-metadata`        |                                                     | In progress |
 | J    | A shorter revision                                            | `feat/mcp-short-revision`       | [#112](https://github.com/theikalman/oyot/pull/112) | PR open     |
 | K    | Setup snippets for Cursor, VS Code and Codex                  | `feat/mcp-more-clients`         | [#113](https://github.com/theikalman/oyot/pull/113) | PR open     |
-| L    | `read_notes`: several notes in one call                       | `feat/mcp-read-notes`           |                                                     | In progress |
+| L    | `read_notes`: several notes in one call                       | `feat/mcp-read-notes`           | [#115](https://github.com/theikalman/oyot/pull/115) | PR open     |
 
 ### Phase 2: after Phase 1 has merged
 
