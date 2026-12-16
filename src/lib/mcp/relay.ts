@@ -15,9 +15,17 @@ import { appStore } from '$lib/stores/app';
 import { documentRepository } from '$lib/sync';
 import { base64ToBytes, bytesToBase64 } from '$lib/sync/protocol';
 import { browserCodec, prepareImage, type Codec } from './images';
-import { renderNote, revisionOf } from './noteMarkdown';
+import { INLINE_IMAGE_SCHEME, renderNote, revisionOf } from './noteMarkdown';
+import {
+    findSection,
+    sectionMarkdown,
+    sectionsOf,
+    type Section,
+    type SectionLookup,
+} from './sections';
 import {
     appendToNote,
+    appendUnderHeading,
     createNoteFromHtml,
     createNoteWith,
     editNote,
@@ -103,6 +111,58 @@ export async function handleMcpRequest(
                 images: rendered.images,
             };
         }
+        case 'outline': {
+            const docId = text(params, 'docId');
+            const read = await deps.readDocument(docId, (ydoc) => {
+                const root = rootFromYDoc(ydoc);
+                const rendered = renderNote(root);
+                return { rendered, ...sectionsOf(root, rendered.blocks) };
+            });
+            const { rendered, opening, headings } = read;
+            return {
+                revision: await revisionOf(rendered.markdown),
+                bytes: new TextEncoder().encode(rendered.markdown).length,
+                opening: opening && { bytes: opening.bytes, open_tasks: opening.openTasks },
+                headings: headings.map((s) => ({
+                    level: s.level,
+                    text: s.text,
+                    occurrence: s.occurrence,
+                    open_tasks: s.openTasks,
+                    bytes: s.bytes,
+                })),
+            };
+        }
+        case 'readSection': {
+            const docId = text(params, 'docId');
+            const heading = text(params, 'heading');
+            const occurrence = occurrenceOf(params);
+            const read = await deps.readDocument(docId, (ydoc) => {
+                const root = rootFromYDoc(ydoc);
+                const rendered = renderNote(root);
+                return { rendered, ...sectionsOf(root, rendered.blocks) };
+            });
+            const found = findSection(read.headings, heading, occurrence);
+            if (found.status !== 'found') return refusal(found, read.headings);
+            const { section } = found;
+            const markdown = sectionMarkdown(read.rendered.blocks, section.start, section.end);
+            return {
+                status: 'found',
+                markdown,
+                // The whole note's, so an edit_note after this one still has what it needs.
+                revision: await revisionOf(read.rendered.markdown),
+                // Inline images keep their numbers from the whole note.
+                images: read.rendered.images.filter((image) =>
+                    markdown.includes(
+                        image.kind === 'inline' ? `${INLINE_IMAGE_SCHEME}${image.ref})` : image.ref,
+                    ),
+                ),
+                heading: {
+                    level: section.level,
+                    text: section.text,
+                    occurrence: section.occurrence,
+                },
+            };
+        }
         case 'inlineImage': {
             const docId = text(params, 'docId');
             const id = text(params, 'id');
@@ -149,7 +209,14 @@ export async function handleMcpRequest(
                 deps,
             );
         case 'appendNote':
-            return appendToNote(text(params, 'docId'), text(params, 'markdown'), deps);
+            return typeof params.underHeading === 'string'
+                ? appendUnderHeading(
+                      text(params, 'docId'),
+                      text(params, 'markdown'),
+                      { heading: params.underHeading, occurrence: occurrenceOf(params) },
+                      deps,
+                  )
+                : appendToNote(text(params, 'docId'), text(params, 'markdown'), deps);
         case 'toggleTodo':
             return toggleTodo(
                 text(params, 'docId'),
@@ -180,6 +247,18 @@ export async function handleMcpRequest(
         default:
             throw new Error(`Oyot's window does not know how to ${method}.`);
     }
+}
+
+/** The headings a refused lookup is answered with, so the assistant can pick one. */
+function refusal(found: Exclude<SectionLookup, { status: 'found' }>, headings: readonly Section[]) {
+    return {
+        ...found,
+        headings: headings.map(({ level, text, occurrence }) => ({ level, text, occurrence })),
+    };
+}
+
+function occurrenceOf(params: Record<string, unknown>): number | null {
+    return typeof params.occurrence === 'number' ? params.occurrence : null;
 }
 
 function text(params: Record<string, unknown>, key: string): string {
