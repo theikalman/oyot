@@ -18,20 +18,20 @@ Status is one of: Not started, In progress, PR open, Merged, Dropped.
 
 ### Phase 1: independent tasks, built in parallel
 
-| Task | What                                                          | Branch                          | PR                                                  | Status      |
-| ---- | ------------------------------------------------------------- | ------------------------------- | --------------------------------------------------- | ----------- |
-| A    | `replace_in_note`: change a passage by exact match            | `feat/mcp-replace-in-note`      | [#121](https://github.com/theikalman/oyot/pull/121) | PR open     |
-| B    | Search that handles natural-language queries                  | `feat/mcp-search-any-word`      | [#116](https://github.com/theikalman/oyot/pull/116) | PR open     |
-| C    | Ordering and date filters for `list_notes` and `list_todos`   | `feat/mcp-list-dates`           | [#118](https://github.com/theikalman/oyot/pull/118) | PR open     |
-| D    | Journals: `get_journals` for a range, `get_journal` today     | `feat/mcp-journal-range`        | [#122](https://github.com/theikalman/oyot/pull/122) | PR open     |
-| E    | `read_note` says a note's tags, links, backlinks and pin      | `feat/mcp-read-note-metadata`   | [#114](https://github.com/theikalman/oyot/pull/114) | PR open     |
-| F    | Sections: `get_outline`, read and append by heading           | `feat/mcp-sections`             |                                                     | In progress |
-| G    | Notes and journals as MCP resources                           | `feat/mcp-resources`            | [#120](https://github.com/theikalman/oyot/pull/120) | PR open     |
-| H    | Server instructions with today's date, and MCP prompts        | `feat/mcp-instructions-prompts` | [#117](https://github.com/theikalman/oyot/pull/117) | PR open     |
-| I    | Tool metadata: output schemas, titles, hints, text/data agree | `feat/mcp-tool-metadata`        | [#119](https://github.com/theikalman/oyot/pull/119) | PR open     |
-| J    | A shorter revision                                            | `feat/mcp-short-revision`       | [#112](https://github.com/theikalman/oyot/pull/112) | PR open     |
-| K    | Setup snippets for Cursor, VS Code and Codex                  | `feat/mcp-more-clients`         | [#113](https://github.com/theikalman/oyot/pull/113) | PR open     |
-| L    | `read_notes`: several notes in one call                       | `feat/mcp-read-notes`           | [#115](https://github.com/theikalman/oyot/pull/115) | PR open     |
+| Task | What                                                          | Branch                          | PR                                                  | Status  |
+| ---- | ------------------------------------------------------------- | ------------------------------- | --------------------------------------------------- | ------- |
+| A    | `replace_in_note`: change a passage by exact match            | `feat/mcp-replace-in-note`      | [#121](https://github.com/theikalman/oyot/pull/121) | PR open |
+| B    | Search that handles natural-language queries                  | `feat/mcp-search-any-word`      | [#116](https://github.com/theikalman/oyot/pull/116) | PR open |
+| C    | Ordering and date filters for `list_notes` and `list_todos`   | `feat/mcp-list-dates`           | [#118](https://github.com/theikalman/oyot/pull/118) | PR open |
+| D    | Journals: `get_journals` for a range, `get_journal` today     | `feat/mcp-journal-range`        | [#122](https://github.com/theikalman/oyot/pull/122) | PR open |
+| E    | `read_note` says a note's tags, links, backlinks and pin      | `feat/mcp-read-note-metadata`   | [#114](https://github.com/theikalman/oyot/pull/114) | PR open |
+| F    | Sections: `get_outline`, read and append by heading           | `feat/mcp-sections`             | [#123](https://github.com/theikalman/oyot/pull/123) | PR open |
+| G    | Notes and journals as MCP resources                           | `feat/mcp-resources`            | [#120](https://github.com/theikalman/oyot/pull/120) | PR open |
+| H    | Server instructions with today's date, and MCP prompts        | `feat/mcp-instructions-prompts` | [#117](https://github.com/theikalman/oyot/pull/117) | PR open |
+| I    | Tool metadata: output schemas, titles, hints, text/data agree | `feat/mcp-tool-metadata`        | [#119](https://github.com/theikalman/oyot/pull/119) | PR open |
+| J    | A shorter revision                                            | `feat/mcp-short-revision`       | [#112](https://github.com/theikalman/oyot/pull/112) | PR open |
+| K    | Setup snippets for Cursor, VS Code and Codex                  | `feat/mcp-more-clients`         | [#113](https://github.com/theikalman/oyot/pull/113) | PR open |
+| L    | `read_notes`: several notes in one call                       | `feat/mcp-read-notes`           | [#115](https://github.com/theikalman/oyot/pull/115) | PR open |
 
 ### Phase 2: after Phase 1 has merged
 
@@ -42,6 +42,8 @@ Status is one of: Not started, In progress, PR open, Merged, Dropped.
 | P3   | Date bounds on `search_notes`, using the day parser from task C             | Not started |
 | P4   | ADR 0048, recording what was built and where it differs from this plan      | Not started |
 | P5   | Try the whole set by hand in Claude Desktop and Claude Code                 | Not started |
+| P6   | One `read_note` path for a whole note and a section                         | Not started |
+| P7   | Small gaps found while building Phase 1                                     | Not started |
 
 ### Suggested merge order
 
@@ -600,6 +602,67 @@ where the build differs from this plan. It covers:
 - appending under a heading
 - an `@` mention of a note
 - `tools/list` size on Windows, if a machine is to hand
+- whether Claude Code shows an image that comes with `structuredContent`.
+  Task I couldn't find out, since none of the notes it read had an image, so
+  `read_note`, `get_journal` and `read_attachment` declare no output schema
+  until this is known
+- the settings card's client picker (task K) in the real app. Its layout was
+  only checked in a harness without the app's global styles
+
+**P6. One `read_note` path.** Task F's `read_section` repeats about 70 lines
+of `read_note`: the header, the image list, the cut and the image loop. It
+was kept apart so it didn't collide with task E's changes to `read_note`.
+After both merge, fold them into one path, so a section read also shows E's
+tags, links, backlinks and pin.
+
+**P7. Small gaps found while building Phase 1.**
+
+- `list_todos` gives nothing when `from` is after `to`, where `get_journals`
+  refuses it. Refuse it in both.
+- `append_to_journal`'s answer doesn't say whether it made the journal.
+- `npm test` has two timing tests, in `src/lib/import/html.test.ts` and
+  `src/lib/import/markdown.test.ts`, that failed while many builds ran at
+  once. Not MCP's, but worth a look if they also fail in CI.
+
+## Phase 1 notes
+
+What each PR did beyond or differently from its section above, as its agent
+reported it:
+
+- **A (#121):** `editNote` and `replaceInNote` share one helper, `rewrite()`.
+  `edit_note`'s refusal over formatting now says "the change would lose it".
+- **B (#116):** `run_agent_search` sits beside the page's `run_search`, which
+  is unchanged. A search that falls back and still finds nothing has
+  `matched: "any"`.
+- **C (#118):** `from` and `to` also take an RFC 3339 time, read as its local
+  day.
+- **D (#122):** `get_journals`' `to` defaults to today.
+- **F (#123):** an empty heading ends the section above it but isn't listed.
+  A section read lists only the images in that section, numbered as in the
+  whole note.
+- **G (#120):** journals are listed under `oyot://note/<id>`, like notes, and
+  `oyot://journal/{date}` still reads. A resource holds `read_note`'s whole
+  answer, header included.
+- **H (#117):** `weekly_review` reviews the Monday to Sunday week holding
+  `week_of`.
+- **I (#119):** also added `previous_title` to `rename_note`, `note_id`,
+  `ordinal` and `text` to `toggle_todo`, and `body` to an email read.
+- **L (#115):** a repeated id is read once and listed under `repeated`. A note
+  that would overrun the budget is left out whole, unless it is the first.
+
+### When resolving conflicts
+
+These overlaps conflict in git, but resolving them wrongly would still break
+something. The tests named catch a wrong resolution:
+
+- A with J, in `editNote`: keep J's 16-character revision match. J's test of
+  a 64-character revision catches it.
+- A with I, in `edit_note`'s handler: keep I's `blocks` in the data. I's
+  schema test catches it.
+- B with I, in `search_notes`: keep I's `in_email`. I's test catches it.
+- D, F and L also change the read-only count in
+  `the_socket_serves_clients_and_changing_the_setting_ends_their_sessions`,
+  as well as the two tool-list tests the plan names.
 
 ## Not in this plan
 
