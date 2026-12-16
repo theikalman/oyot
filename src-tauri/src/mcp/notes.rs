@@ -37,8 +37,12 @@ const MIN_IMAGE_BUDGET: usize = 30_000;
 const ATTACHMENT_SCHEME: &str = "oyot-attachment://";
 const INLINE_SCHEME: &str = "oyot-inline-image://";
 
-const NAMES: [&str; 4] = [
+/// The most notes `read_notes` takes in one call.
+const MAX_READ_NOTES: usize = 10;
+
+const NAMES: [&str; 5] = [
     "read_note",
+    "read_notes",
     "get_journal",
     "get_journals",
     "read_attachment",
@@ -68,6 +72,25 @@ pub fn tools() -> Vec<Tool> {
                     "include_images": include_images
                 },
                 "required": ["id"]
+            }),
+        ),
+        tool(
+            "read_notes",
+            "Read several notes or journals in one call, each as read_note gives it, without \
+             images (use read_note with include_images for those). Ids with no note are listed \
+             as missing, and notes that do not fit in the answer's size are listed as left out.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "ids": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "minItems": 1,
+                        "maxItems": MAX_READ_NOTES,
+                        "description": "The notes' ids, in the order to read them."
+                    }
+                },
+                "required": ["ids"]
             }),
         ),
         tool(
@@ -118,6 +141,7 @@ pub async fn answer(ctx: &Arc<Context>, name: &str, args: &Args) -> Result<Answe
             let include = args.optional_bool("include_images")?.unwrap_or(false);
             read_note(ctx, id, include).await
         }
+        "read_notes" => read_notes(ctx, args).await,
         "get_journal" => get_journal(ctx, args).await,
         "get_journals" => get_journals(ctx, args).await,
         "read_attachment" => read_attachment(ctx, args).await,
@@ -383,6 +407,113 @@ pub(super) async fn read_note(
         }
     }
     Ok(answer)
+}
+
+/// The ids `read_notes` was given, each once and in the order asked, and
+/// the ones asked for again.
+fn note_ids(args: &Args) -> Result<(Vec<String>, Vec<String>), String> {
+    let list = match args.0.get("ids") {
+        None | Some(serde_json::Value::Null) => return Err("ids is required.".to_string()),
+        Some(serde_json::Value::Array(list)) => list,
+        Some(_) => return Err("ids must be a list of note ids.".to_string()),
+    };
+    if list.is_empty() || list.len() > MAX_READ_NOTES {
+        return Err(format!(
+            "ids must hold 1 to {MAX_READ_NOTES} note ids, not {}. Read the rest in another call.",
+            list.len()
+        ));
+    }
+    let mut ids: Vec<String> = Vec::new();
+    let mut repeated: Vec<String> = Vec::new();
+    for id in list {
+        let id = id
+            .as_str()
+            .ok_or_else(|| "ids must be a list of strings, one note id each.".to_string())?;
+        if ids.iter().any(|seen| seen == id) {
+            if !repeated.iter().any(|seen| seen == id) {
+                repeated.push(id.to_string());
+            }
+        } else {
+            ids.push(id.to_string());
+        }
+    }
+    Ok((ids, repeated))
+}
+
+/// Several notes, one after another, sharing one budget of Markdown. The
+/// first is always read, cut short if it is long; the first one that no
+/// longer fits, and every one after it, is left out for `read_note`.
+async fn read_notes(ctx: &Arc<Context>, args: &Args) -> Result<Answer, String> {
+    let (ids, repeated) = note_ids(args)?;
+    let mut text = String::new();
+    let mut notes: Vec<serde_json::Value> = Vec::new();
+    let mut missing: Vec<String> = Vec::new();
+    let mut left_out: Vec<String> = Vec::new();
+    let mut used = 0;
+    for id in ids {
+        if !left_out.is_empty() {
+            left_out.push(id);
+            continue;
+        }
+        let exists = {
+            let id = id.clone();
+            ctx.sql(move |db| note_row(db, &id)).await?.is_some()
+        };
+        if !exists {
+            missing.push(id);
+            continue;
+        }
+        let read = read_note(ctx, id.clone(), false).await?;
+        let size = read.data["markdown"].as_str().map_or(0, str::len);
+        if !notes.is_empty() && used + size > MAX_MARKDOWN {
+            left_out.push(id);
+            continue;
+        }
+        used += size;
+        text.push_str(&format!(
+            "===== Note {} of the answer =====\n{}\n\n",
+            notes.len() + 1,
+            read.text
+        ));
+        notes.push(read.data);
+    }
+    if !missing.is_empty() {
+        text.push_str(&format!(
+            "No note has the id {}. Search for the right id.\n",
+            quoted(&missing)
+        ));
+    }
+    if !left_out.is_empty() {
+        text.push_str(&format!(
+            "Left out, because this answer is full: {}. Read each with read_note.\n",
+            quoted(&left_out)
+        ));
+    }
+    if !repeated.is_empty() {
+        text.push_str(&format!(
+            "Asked for more than once and read once: {}.\n",
+            quoted(&repeated)
+        ));
+    }
+    if notes.is_empty() {
+        text.push_str("No note was read.\n");
+    }
+    Ok(Answer::new(
+        text,
+        json!({
+            "notes": notes,
+            "missing": missing,
+            "left_out": left_out,
+            "repeated": repeated,
+        }),
+    ))
+}
+
+fn quoted(ids: &[String]) -> String {
+    ids.iter()
+        .map(|id| format!("{id:?}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn found_mime(stored: &HashMap<String, (String, bool)>, image: &RenderedImage) -> Option<String> {

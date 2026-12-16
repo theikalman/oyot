@@ -244,6 +244,7 @@ async fn read_only_lists_the_tools_that_read() {
             "search_notes",
             "list_notes",
             "read_note",
+            "read_notes",
             "get_journal",
             "get_journals",
             "list_todos",
@@ -670,7 +671,7 @@ async fn the_socket_serves_clients_and_changing_the_setting_ends_their_sessions(
     let stream = tokio::net::UnixStream::connect(&path).await.unwrap();
     let (mut client, info) = Client::start(stream).await;
     assert_eq!(info["result"]["serverInfo"]["name"], "oyot");
-    assert_eq!(client.tools().await.len(), 10);
+    assert_eq!(client.tools().await.len(), 11);
     assert_eq!(listener.connected(), 1);
 
     listener.drop_sessions();
@@ -842,6 +843,84 @@ async fn a_note_that_does_not_exist_is_not_asked_of_the_page() {
     let result = client.call("read_note", json!({ "id": "nope" })).await;
     assert_eq!(result["isError"], true);
     assert!(s.page.methods().is_empty());
+}
+
+#[tokio::test]
+async fn several_notes_are_read_in_the_order_asked_and_a_missing_one_is_listed() {
+    let s = setup(Access::ReadOnly);
+    s.page.answer("readNote", rendered("# Trip\n"));
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+
+    let result = client
+        .call("read_notes", json!({ "ids": ["n2", "nope", "n1"] }))
+        .await;
+    assert_eq!(result["isError"], false, "{result}");
+    let data = &result["structuredContent"];
+    assert_eq!(data["notes"][0]["id"], "n2");
+    assert_eq!(data["notes"][1]["id"], "n1");
+    assert_eq!(data["notes"][1]["revision"], "rev-1");
+    assert_eq!(data["missing"], json!(["nope"]));
+    assert_eq!(data["left_out"], json!([]));
+    let shown = text(&result);
+    assert!(shown.contains("Title: Packing\nId: n2 (note)\n"), "{shown}");
+    assert!(shown.contains("Title: Kyoto trip\nId: n1 (note)\n"));
+    assert!(shown.contains("No note has the id \"nope\""));
+    // The missing one was never asked of the page.
+    assert_eq!(s.page.methods().len(), 2);
+}
+
+#[tokio::test]
+async fn a_note_asked_for_twice_is_read_once_and_the_answer_says_so() {
+    let s = setup(Access::ReadOnly);
+    s.page.answer("readNote", rendered("# Trip\n"));
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+
+    let result = client
+        .call("read_notes", json!({ "ids": ["n1", "n2", "n1", "n1"] }))
+        .await;
+    let data = &result["structuredContent"];
+    assert_eq!(data["notes"].as_array().unwrap().len(), 2);
+    assert_eq!(data["repeated"], json!(["n1"]));
+    assert!(text(&result).contains("Asked for more than once and read once: \"n1\"."));
+    assert_eq!(s.page.methods().len(), 2);
+}
+
+#[tokio::test]
+async fn read_notes_refuses_no_ids_too_many_and_the_wrong_kind() {
+    let (mut client, _) = connected(Access::ReadOnly).await;
+    let eleven: Vec<String> = (0..11).map(|n| format!("n{n}")).collect();
+    for ids in [
+        json!([]),
+        json!(eleven),
+        json!("n1"),
+        json!(["n1", 2]),
+        Value::Null,
+    ] {
+        let result = client.call("read_notes", json!({ "ids": ids })).await;
+        assert_eq!(result["isError"], true, "{ids}");
+    }
+    let result = client.call("read_notes", json!({})).await;
+    assert_eq!(result["isError"], true);
+    let result = client.call("read_notes", json!({ "ids": [] })).await;
+    assert!(text(&result).contains("1 to 10"), "{}", text(&result));
+}
+
+#[tokio::test]
+async fn notes_share_one_budget_and_the_ones_that_do_not_fit_are_left_out() {
+    let s = setup(Access::ReadOnly);
+    s.page.answer(
+        "readNote",
+        json!({ "markdown": "x".repeat(120_000), "revision": "r", "images": [] }),
+    );
+    let (mut client, _) = connected_to(s.ctx.clone()).await;
+
+    let result = client
+        .call("read_notes", json!({ "ids": ["n1", "n2", "20 Oct 2026"] }))
+        .await;
+    let data = &result["structuredContent"];
+    assert_eq!(data["notes"].as_array().unwrap().len(), 1);
+    assert_eq!(data["left_out"], json!(["n2", "20 Oct 2026"]));
+    assert!(text(&result).contains("Left out, because this answer is full: \"n2\""));
 }
 
 #[tokio::test]
@@ -1142,7 +1221,7 @@ async fn read_only_offers_no_tool_that_writes_and_refuses_one() {
 async fn read_write_offers_the_tools_that_write_and_none_that_delete() {
     let (mut client, _) = connected(Access::ReadWrite).await;
     let tools = client.tools().await;
-    assert_eq!(tools.len(), 18);
+    assert_eq!(tools.len(), 19);
     for name in [
         "create_note",
         "create_note_from_html",
