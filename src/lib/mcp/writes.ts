@@ -14,7 +14,13 @@ import { rootFromYDoc } from '$lib/editor/headlessIndex';
 import type { SaveImage } from '$lib/import/embeddedImages';
 import { applyEdit } from './applyEdit';
 import { htmlNote, type HtmlLosses, type HtmlMode } from './htmlNote';
-import { parseNote, renderNote, revisionOf, type NoteContext } from './noteMarkdown';
+import {
+    parseNote,
+    renderNote,
+    revisionOf,
+    REVISION_LENGTH,
+    type NoteContext,
+} from './noteMarkdown';
 import { planEdit, type EditHunk, type LossyBlock } from './planEdit';
 import { toggleTodoInDoc, type TodoToggle } from './todos';
 
@@ -68,7 +74,11 @@ export async function editNote(
     deps: WriteDeps,
 ): Promise<EditResult> {
     const before = await current(docId, deps);
-    if (before.revision !== revision) return { status: 'conflict', ...before };
+    // Only the first 16 characters count, so a longer revision read before
+    // they were shortened still matches.
+    const named = revision.slice(0, REVISION_LENGTH);
+    if (named.length < REVISION_LENGTH || before.revision !== named)
+        return { status: 'conflict', ...before };
     const bytes = new TextEncoder().encode(before.markdown).length;
     if (bytes > MAX_EDITABLE_BYTES) return { status: 'too_long', bytes };
 
